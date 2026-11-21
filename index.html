@@ -426,7 +426,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v202</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v203</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportDeltaCountsCsv()" title="只导出上次点这个按钮到现在新增的完成次数，导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -3869,9 +3869,14 @@ function getCloudPayload() {
   return JSON.stringify({
     tasks, bigTasks, dailyDefs, done, uid,
     totalAllTime,
-    totalToday, totalTodayDate: todayStr(),
-    completedToday, completedTodayDate: todayStr(),
-    coins, coinsToday, coinsTodayDate: todayStr(), coinsTs,
+    // Stamped with lastDay (the day this device's own rollover last ran for), not todayStr().
+    // todayStr() is always "today" by definition, even on a device that hasn't rolled its
+    // today-stats over yet — stamping that would make a stale pre-rollover value (still
+    // showing yesterday's total) look fresh to another device's merge check below, which
+    // then adds/accepts it as if it were really today's number.
+    totalToday, totalTodayDate: lastDay,
+    completedToday, completedTodayDate: lastDay,
+    coins, coinsToday, coinsTodayDate: lastDay, coinsTs,
     skippedTasks, shelvedTasks, inboxItems, inboxTs, removedInboxIds, deletedTaskIds, tasksTs,
     heldTasks, timeHeldTasks, locState, smallCount, spendDifficulty,
     left, total, curId: cur ? cur.id : -1,
@@ -3881,7 +3886,7 @@ function getCloudPayload() {
     stepsDate, stepsSeen, stepsCredited, stepsLog,
     takeoutLog,
     cookFreeUntil, cookTs, brushFreeUntil, brushTs,
-    savedDate: todayStr()
+    savedDate: lastDay  // legacy fallback for the three *TodayDate fields above — same reasoning
   });
 }
 

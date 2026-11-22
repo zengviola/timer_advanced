@@ -426,7 +426,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v203</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v204</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportDeltaCountsCsv()" title="只导出上次点这个按钮到现在新增的完成次数，导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -4078,11 +4078,14 @@ function applyCloudPayload(raw) {
     dedupeDailyAcrossDone();
     backfillAllSegCountsTotal();
     backfillTrigBase();
+    // Same ordering fix as the init path above: inject today's daily instances first, then
+    // reconcile — otherwise a 出现的时间-gated daily task (e.g. 23点以后) gets pushed straight
+    // into the visible queue by checkDailyTasks() with nothing left afterward to catch it.
+    checkDailyTasks();
+    checkDayHeld();
     reconcileLocVisibility();
     reconcileTimeVisibility();
-    checkDayHeld();
     renderContext();
-    checkDailyTasks();
     if (tasks.length > 0) loadNext();
     else { renderAll(); updateStats(); }
   } catch(e) { console.error('Cloud apply failed', e); }
@@ -4485,12 +4488,16 @@ backfillAllSegCountsTotal();
 backfillTrigBase();
 renderSpendDifficultyToggle();
 if (todayStr() !== lastDay) dailyRollover();  // catch up if the app was closed across midnight
+// checkDailyTasks()/checkDayHeld() run BEFORE the reconcile passes — they're what actually
+// injects today's daily instances into `tasks`, so a 出现的时间-gated one (e.g. 23点以后)
+// needs the reconcile pass to run AFTER it's injected, not before, or it sits visible all
+// day until the next 60s tick happens to catch it.
+checkDailyTasks();
+checkDayHeld();
 reconcileLocVisibility();
 reconcileTimeVisibility();
 renderContext();
 renderSeason();
-checkDailyTasks();
-checkDayHeld();
 if (tasks.length > 0) loadNext();
 else { renderAll(); updateStats(); }
 if (spendingCoins && spendStartAt) { spendTick(); spendInterval = setInterval(spendTick, 1000); }

@@ -371,6 +371,20 @@
     }
     .coin-row.spending { border-color: var(--warn); }
     .coin-row-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    /* 金币每小时变化 图表弹窗 */
+    .modal-box.coin-chart-box { width: min(94vw, 560px); }
+    .coin-chart svg { width: 100%; height: auto; display: block; }
+    .cc-gain  { fill: var(--small); }
+    .cc-spend { fill: var(--danger); }
+    .cc-axis  { stroke: var(--surf3); stroke-width: 1; }
+    .cc-grid  { stroke: var(--surf2); stroke-width: 1; stroke-dasharray: 2 3; }
+    .cc-label { fill: var(--muted); font-size: 11px; font-family: inherit; }
+    .cc-hit   { fill: transparent; cursor: pointer; }
+    .cc-hit.sel { fill: rgba(255,255,255,.10); }
+    .coin-chart-info { font-size: 0.8rem; color: var(--text); min-height: 2.8em; line-height: 1.5; }
+    .coin-chart-info .g { color: var(--small); font-weight: 700; }
+    .coin-chart-info .s { color: var(--danger); font-weight: 700; }
+    .coin-chart-info .m { color: var(--muted); font-size: 0.72rem; }
     .coin-main { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
     .coin-label {
       font-size: 0.68rem; font-weight: 700; text-transform: uppercase;
@@ -426,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v204</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v205</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportDeltaCountsCsv()" title="只导出上次点这个按钮到现在新增的完成次数，导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -511,6 +525,7 @@
     </div>
     <button class="steps-log-toggle" onclick="toggleTakeoutLog()">扣费记录<span id="takeoutLogCount"></span> ▾</button>
     <div class="steps-log" id="takeoutLog" style="display:none"></div>
+    <button class="steps-log-toggle" onclick="openCoinChart()">📈 金币每小时变化（7 天 / 1 天）</button>
     <div class="coin-spend-detail" id="coinSpendDetail" style="display:none">
       <span>开始 <b id="spendStartDisp">0</b></span>
       <span>共可消耗 <b id="spendTotalDisp">00:00</b></span>
@@ -843,6 +858,21 @@
     <div class="modal-title" style="text-align:center">金币已用完！</div>
     <div class="modal-btns">
       <button class="btn-confirm-alarm" onclick="confirmCoinAlarm()">知道了</button>
+    </div>
+  </div>
+</div>
+
+<div id="coinChartModal" class="modal-backdrop" style="display:none" onclick="if(event.target===this)closeCoinChart()">
+  <div class="modal-box coin-chart-box">
+    <div class="modal-title">📈 金币每小时变化</div>
+    <div class="type-toggle" id="coinChartRange">
+      <button class="type-btn" data-days="1" onclick="setCoinChartRange(1)">过去 1 天</button>
+      <button class="type-btn" data-days="7" onclick="setCoinChartRange(7)">过去 7 天</button>
+    </div>
+    <div class="coin-chart" id="coinChartSvg"></div>
+    <div class="coin-chart-info" id="coinChartInfo"></div>
+    <div class="modal-btns">
+      <button class="btn-cancel" onclick="closeCoinChart()">关闭</button>
     </div>
   </div>
 </div>
@@ -3348,7 +3378,122 @@ function saveLocal() {
     localStorage.setItem('tt_timeHeld',   JSON.stringify(timeHeldTasks));
     localStorage.setItem('tt_lastDay',    lastDay);
   } catch(_) {}
+  try { recordCoinChange(); } catch(_) {}
 }
+
+// ── 金币每小时变化 ──
+// 金币本身只存当前余额，没有历史。这里每次 saveLocal() 都把余额和上次记下的余额比一比，
+// 差额记进当前这一小时：涨了算「赚」，跌了算「花」。存在本机 localStorage（tt_coinLog），
+// 只留最近 8 天，不上传云端——别的设备上的变化会在同步过来的那一小时被记下，所以每台设备都能看到全部变化。
+// 用 var 不用 let：saveLocal() 万一在这段代码执行前被调用，也不会因为暂时性死区报错。
+var coinLog = null;          // { since: ms, last: 上次记下的余额, h: { 'YYYY-MM-DDTHH': [赚, 花] } }
+var coinLogReady = false;    // load() 恢复余额之后才开始记，避免把 0 → 实际余额 当成一次「赚」
+var coinChartRange = 1;      // 1 = 过去 1 天，7 = 过去 7 天
+var coinChartSel = -1;       // 点选的那一小时（柱子序号），-1 = 没选
+function coinHourKey(d) {
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}`;
+}
+function loadCoinLog() {
+  if (coinLog) return coinLog;
+  try { coinLog = JSON.parse(localStorage.getItem('tt_coinLog') || 'null'); } catch(_) { coinLog = null; }
+  if (!coinLog || typeof coinLog.last !== 'number' || !coinLog.h) coinLog = { since: Date.now(), last: coins, h: {} };
+  return coinLog;
+}
+function recordCoinChange() {
+  if (!coinLogReady) return;
+  const log = loadCoinLog();
+  const delta = coins - log.last;
+  if (!delta) return;
+  const k = coinHourKey(new Date());
+  const b = log.h[k] || (log.h[k] = [0, 0]);
+  if (delta > 0) b[0] += delta; else b[1] -= delta;
+  log.last = coins;
+  const cutoff = coinHourKey(new Date(Date.now() - 8 * 86400000));
+  for (const key in log.h) if (key < cutoff) delete log.h[key];
+  try { localStorage.setItem('tt_coinLog', JSON.stringify(log)); } catch(_) {}
+  const m = document.getElementById('coinChartModal');
+  if (m && m.style.display !== 'none') renderCoinChart();
+}
+function openCoinChart() {
+  try { recordCoinChange(); } catch(_) {}
+  coinChartSel = -1;
+  document.getElementById('coinChartModal').style.display = 'flex';
+  renderCoinChart();
+}
+function closeCoinChart() { document.getElementById('coinChartModal').style.display = 'none'; }
+function setCoinChartRange(days) { coinChartRange = days; coinChartSel = -1; renderCoinChart(); }
+function selectCoinHour(i) { coinChartSel = coinChartSel === i ? -1 : i; renderCoinChart(); }
+function renderCoinChart() {
+  const log = loadCoinLog();
+  document.querySelectorAll('#coinChartRange .type-btn').forEach(b => {
+    const on = Number(b.dataset.days) === coinChartRange;
+    b.classList.toggle('on', on); b.classList.toggle('on-small', on);
+  });
+  // 最后一根柱子 = 现在这一小时
+  const n = coinChartRange * 24;
+  const now = new Date(); now.setMinutes(0, 0, 0);
+  const hours = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(now.getTime() - i * 3600000);
+    const b = log.h[coinHourKey(d)] || [0, 0];
+    hours.push({ d, gain: b[0], spend: b[1] });
+  }
+  const r = v => Math.round(v * 10) / 10;
+  const signed = v => (v > 0 ? `<span class="g">+${r(v)}</span>` : v < 0 ? `<span class="s">−${r(-v)}</span>` : '0');
+
+  // 柱状图：赚的向上（绿），花的向下（红），中间是 0 线
+  const W = 560, H = 220, top = 14, bottom = 22, plotH = H - top - bottom;
+  const maxG = Math.max(0, ...hours.map(h => h.gain));
+  const maxS = Math.max(0, ...hours.map(h => h.spend));
+  const span = (maxG + maxS) || 1;
+  const sc = plotH / span;
+  const y0 = maxG + maxS ? top + maxG * sc : top + plotH / 2;
+  const bw = W / n, gap = n > 48 ? 0.6 : 2;
+  let svg = '';
+  hours.forEach((h, i) => {
+    const x = i * bw, hr = h.d.getHours();
+    if (coinChartRange > 1) {
+      if (hr === 0) {
+        svg += `<line class="cc-grid" x1="${x}" x2="${x}" y1="${top}" y2="${H - bottom}"/>`;
+        svg += `<text class="cc-label" x="${x + 3}" y="${H - 6}">${h.d.getMonth() + 1}/${h.d.getDate()}</text>`;
+      }
+    } else if (hr % 3 === 0) {
+      svg += `<text class="cc-label" x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${hr}时</text>`;
+    }
+  });
+  hours.forEach((h, i) => {
+    const x = i * bw + gap / 2, w = Math.max(1, bw - gap);
+    if (h.gain)  svg += `<rect class="cc-gain"  x="${x}" y="${y0 - h.gain * sc}" width="${w}" height="${Math.max(1, h.gain * sc)}"/>`;
+    if (h.spend) svg += `<rect class="cc-spend" x="${x}" y="${y0}" width="${w}" height="${Math.max(1, h.spend * sc)}"/>`;
+  });
+  svg += `<line class="cc-axis" x1="0" x2="${W}" y1="${y0}" y2="${y0}"/>`;
+  if (maxG) svg += `<text class="cc-label" x="2" y="${top - 3}">+${r(maxG)}</text>`;
+  if (maxS) svg += `<text class="cc-label" x="2" y="${H - bottom + 12}">−${r(maxS)}</text>`;
+  // 透明的整列点击区（7 天时柱子很细，点不准）
+  hours.forEach((h, i) => {
+    svg += `<rect class="cc-hit${i === coinChartSel ? ' sel' : ''}" x="${i * bw}" y="${top}" width="${bw}" height="${plotH}" onclick="selectCoinHour(${i})"/>`;
+  });
+  document.getElementById('coinChartSvg').innerHTML =
+    `<svg viewBox="-14 0 ${W + 28} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="金币每小时变化">${svg}</svg>`;
+
+  const sumG = hours.reduce((a, h) => a + h.gain, 0), sumS = hours.reduce((a, h) => a + h.spend, 0);
+  let info;
+  const sel = hours[coinChartSel];
+  if (sel) {
+    const d = sel.d, hr = d.getHours();
+    info = `<b>${d.getMonth() + 1}/${d.getDate()} ${hr}:00–${hr + 1}:00</b><br>赚 <span class="g">+${r(sel.gain)}</span> · 花 <span class="s">−${r(sel.spend)}</span> · 净 ${signed(sel.gain - sel.spend)}`;
+  } else {
+    info = `${coinChartRange === 1 ? '过去 24 小时' : '过去 7 天'}：赚 <span class="g">+${r(sumG)}</span> · 花 <span class="s">−${r(sumS)}</span> · 净 ${signed(sumG - sumS)}<br><span class="m">点柱子看那一小时的明细</span>`;
+  }
+  const start = hours[0].d.getTime();
+  if (log.since > start) {
+    const s = new Date(log.since);
+    info += `<br><span class="m">从 ${s.getMonth() + 1}/${s.getDate()} ${s.getHours()}:${String(s.getMinutes()).padStart(2, '0')} 开始在这台设备上记录，之前没有数据</span>`;
+  }
+  document.getElementById('coinChartInfo').innerHTML = info;
+}
+
 function save() {
   // Belt-and-suspenders for dailyRollover(): its own callers (a 60s timer, a visibilitychange
   // resume) can get throttled or skipped entirely (a backgrounded phone tab, a tab that never
@@ -4480,6 +4625,8 @@ function initCloud() {
 
 // ── Init ──
 load();
+coinLogReady = true;  // 余额已恢复，从现在起记录金币变化
+try { recordCoinChange(); } catch(_) {}
 dedupeDailyInstances();
 dedupeTaskIds();
 dedupeAcrossArrays();

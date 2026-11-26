@@ -1,8 +1,8 @@
 name: hail-alert
 
+# The scheduled run moved to the Mac mini (launchd com.conki.hailalert, every 5 min):
+# GitHub's cron only fired every 6-10 hours. Kept for manual runs / Bark tests.
 on:
-  schedule:
-    - cron: "*/10 * * * *"
   push:
     paths: [hail-alert/test-ping.txt]
   workflow_dispatch:

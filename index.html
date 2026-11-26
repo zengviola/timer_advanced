@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v210</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v211</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportDeltaCountsCsv()" title="只导出上次点这个按钮到现在新增的完成次数，导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1754,6 +1754,10 @@ async function reloadIfNewVersion() {
     location.replace(location.pathname + '?' + latest);  // a new URL, so no cached copy of the old page
   } catch (_) {}
 }
+
+// A tab left open in the background never fires visibilitychange, so it kept running (and
+// pushing with) an old version for days — e.g. re-adding a task the new code had deleted.
+setInterval(() => { if (document.hidden) reloadIfNewVersion(); }, 10 * 60000);
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { window.__markStale(); return; }

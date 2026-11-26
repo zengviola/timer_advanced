@@ -47,6 +47,8 @@ RAIN_MM = 0.2          # per 15 min; below this it's a few drops at most
 RAIN_QUIET_HOURS = 3   # one alert per rain spell, not one every 10 minutes
 RAIN_DAY_PROB = 50     # % for the morning heads-up
 
+NET_FAIL_RUNS = 3     # consecutive runs with network errors before the run is marked failed
+
 UA = {"User-Agent": "Mozilla/5.0 (hail-alert personal script)"}
 
 
@@ -194,12 +196,25 @@ def main():
     except (OSError, ValueError):
         state = {}
     failed = False
+    # A free feed being unreachable for a few minutes (Open-Meteo SSL handshake timeouts that
+    # outlast fetch()'s retries) isn't worth a failure email — the next run is 10 minutes away.
+    # Only fail once the same check has hit network errors NET_FAIL_RUNS runs in a row.
+    net_fails = state.setdefault("net_fails", {})
     for check in (check_warnings, check_forecast, check_rain):
+        name = check.__name__
         try:
             check(state)
+            net_fails.pop(name, None)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+            n = net_fails[name] = net_fails.get(name, 0) + 1
+            if n >= NET_FAIL_RUNS:
+                print(f"::error::{name} failed {n} runs in a row: {e!r}")
+                failed = True
+            else:
+                print(f"::warning::{name} network error ({n}/{NET_FAIL_RUNS}), will retry next run: {e!r}")
         except Exception as e:  # one feed down shouldn't block the other
             # ::error:: shows up as a run annotation, readable without opening the log.
-            print(f"::error::{check.__name__} failed: {e!r}")
+            print(f"::error::{name} failed: {e!r}")
             failed = True
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False, indent=1)

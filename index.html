@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v209</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v210</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportDeltaCountsCsv()" title="只导出上次点这个按钮到现在新增的完成次数，导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -4090,10 +4090,23 @@ function dropDeleted(list) {
 // ids that came back (restored) clear their tombstone and get a fresh _mtime to outrank it.
 function noteDeletedTasks() {
   const now = Date.now(), live = new Map();
+  // A newer tombstone for a task this device has held all along means it was deleted on another
+  // device (the tombstone came in with a pull or a pre-push read): drop it here too. This used
+  // to count as "restored" and stamp a fresh _mtime, which pushed the deleted task straight
+  // back to every device. Only an id that was gone and came back (undo/restore) is a restore.
+  const goneElsewhere = t => t && t !== cur && _lastLiveIds && _lastLiveIds.has(String(t.id))
+    && deletedTaskIds[t.id] > (t._mtime || 0);
+  if (liveTaskLists().some(l => l.some(goneElsewhere))) {
+    const keep = t => !goneElsewhere(t);
+    tasks = tasks.filter(keep); bigTasks = bigTasks.filter(keep); dailyDefs = dailyDefs.filter(keep);
+    shelvedTasks = shelvedTasks.filter(keep); heldTasks = heldTasks.filter(keep);
+    timeHeldTasks = timeHeldTasks.filter(keep); dayHeldTasks = dayHeldTasks.filter(keep);
+    skippedTasks = skippedTasks.filter(s => !(s && goneElsewhere(s.task)));
+  }
   for (const list of liveTaskLists()) for (const t of list) if (t && t.id != null) live.set(String(t.id), t);
   if (cur && cur.id != null) live.set(String(cur.id), cur);
   if (_lastLiveIds) for (const id of _lastLiveIds) if (!live.has(id)) deletedTaskIds[id] = now;
-  for (const [id, t] of live) if (deletedTaskIds[id] > (t._mtime || 0)) { t._mtime = now; delete deletedTaskIds[id]; }
+  for (const [id, t] of live) if (deletedTaskIds[id] > (t._mtime || 0) && !(_lastLiveIds && _lastLiveIds.has(id))) { t._mtime = now; delete deletedTaskIds[id]; }
   for (const id in deletedTaskIds) if (now - deletedTaskIds[id] > 60 * 86400000) delete deletedTaskIds[id];
   _lastLiveIds = new Set(live.keys());
 }

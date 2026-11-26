@@ -24,7 +24,8 @@ from datetime import datetime, timedelta, timezone
 WARNINGS_URL = "https://www.bom.gov.au/fwo/IDZ00056.warnings_qld.xml"
 FORECAST_URL = "ftp://ftp.bom.gov.au/anon/gen/fwo/IDQ11295.xml"
 BRISBANE_TZ = timezone(timedelta(hours=10))  # QLD has no daylight saving
-STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json")
+# HAIL_STATE lets the Mac mini keep its state outside the repo checkout.
+STATE_FILE = os.environ.get("HAIL_STATE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json")
 
 # Warnings name councils/suburbs, not every suburb, so match the surrounding area too.
 PLACES = {

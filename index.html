@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v212</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v213</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportDeltaCountsCsv()" title="只导出上次点这个按钮到现在新增的完成次数，导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -689,6 +689,7 @@
           <button class="type-btn"            data-tag="家_下班" onclick="toggleSelTag('家_下班')">🏠 家_下班</button>
           <button class="type-btn"            data-tag="工作" onclick="toggleSelTag('工作')">💼 工作</button>
           <button class="type-btn"            data-tag="出去玩" onclick="toggleSelTag('出去玩')">🎉 出去玩</button>
+          <button class="type-btn"            data-tag="有人来" onclick="toggleSelTag('有人来')">🙋 有人来</button>
         </div>
       </div>
     </div>
@@ -771,6 +772,7 @@
         <button class="type-btn" data-tag="家_下班" onclick="toggleModalTag('家_下班')">🏠 家_下班</button>
         <button class="type-btn" data-tag="工作" onclick="toggleModalTag('工作')">💼 工作</button>
         <button class="type-btn" data-tag="出去玩" onclick="toggleModalTag('出去玩')">🎉 出去玩</button>
+        <button class="type-btn" data-tag="有人来" onclick="toggleModalTag('有人来')">🙋 有人来</button>
       </div>
     </div>
     <div class="fg">
@@ -1012,10 +1014,10 @@ let smallCount    = 0;   // cumulative small-cycle completions (drives big-cycle
 let locState      = 'work'; // 'home_before' | 'work' | 'home_after' — current location
 let heldTasks     = [];    // tasks pulled out of the queue because their tag doesn't match locState
 let timeHeldTasks = [];    // tasks pulled out of the queue because their timeSlot doesn't match the current clock time
-const LOC_ORDER = ['home_before', 'work', 'home_after', 'out'];
-const LOC_LABEL = { home_before: '家 · 上班中', work: '公司', home_after: '家 · 下班后', out: '出去玩' };
-const LOC_SUB   = { home_before: '其他任务已隐藏', work: '家庭任务已隐藏', home_after: '其他任务已隐藏', out: '其他任务已隐藏' };
-const LOC_COLOR = { home_before: 'var(--small)', work: 'var(--once)', home_after: 'var(--small)', out: 'var(--big)' };
+const LOC_ORDER = ['home_before', 'work', 'home_after', 'out', 'guest'];
+const LOC_LABEL = { home_before: '家 · 上班中', work: '公司', home_after: '家 · 下班后', out: '出去玩', guest: '有人来' };
+const LOC_SUB   = { home_before: '其他任务已隐藏', work: '家庭任务已隐藏', home_after: '其他任务已隐藏', out: '其他任务已隐藏', guest: '其他任务已隐藏' };
+const LOC_COLOR = { home_before: 'var(--small)', work: 'var(--once)', home_after: 'var(--small)', out: 'var(--big)', guest: 'var(--once)' };
 // Which tag (if any) stays visible in a given location; tasks with any other tag are held aside.
 function tagVisible(tag, state) {
   if (!tag) return true;
@@ -1023,6 +1025,7 @@ function tagVisible(tag, state) {
   if (state === 'work')        return tag === '工作';
   if (state === 'home_after')  return tag === '家_下班';
   if (state === 'out')         return tag === '出去玩';
+  if (state === 'guest')       return tag === '有人来';
   return true;
 }
 // A task can carry several tags at once; it's visible if it has none, or if any one of them matches.

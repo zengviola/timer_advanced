@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v214</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v215</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportDeltaCountsCsv()" title="只导出上次点这个按钮到现在新增的完成次数，导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1016,7 +1016,7 @@ let heldTasks     = [];    // tasks pulled out of the queue because their tag do
 let timeHeldTasks = [];    // tasks pulled out of the queue because their timeSlot doesn't match the current clock time
 const LOC_ORDER = ['home_before', 'work', 'home_after', 'out', 'guest'];
 const LOC_LABEL = { home_before: '家 · 上班中', work: '公司', home_after: '家 · 下班后', out: '出去玩', guest: '有人来' };
-const LOC_SUB   = { home_before: '其他任务已隐藏', work: '家庭任务已隐藏', home_after: '其他任务已隐藏', out: '其他任务已隐藏', guest: '其他任务已隐藏' };
+const LOC_SUB   = { home_before: '其他任务已隐藏', work: '家庭任务已隐藏', home_after: '其他任务已隐藏', out: '只显示出去玩任务', guest: '只显示有人来任务' };
 const LOC_COLOR = { home_before: 'var(--small)', work: 'var(--once)', home_after: 'var(--small)', out: 'var(--big)', guest: 'var(--once)' };
 // Which tag (if any) stays visible in a given location; tasks with any other tag are held aside.
 function tagVisible(tag, state) {
@@ -1029,8 +1029,11 @@ function tagVisible(tag, state) {
   return true;
 }
 // A task can carry several tags at once; it's visible if it has none, or if any one of them matches.
+// 出去玩 / 有人来 show only tasks tagged for them: untagged (无) tasks are everyday chores
+// that don't belong there.
+const TAGGED_ONLY_STATES = ['out', 'guest'];
 function tagsVisible(tags, state) {
-  if (!tags || tags.length === 0) return true;
+  if (!tags || tags.length === 0) return !TAGGED_ONLY_STATES.includes(state);
   return tags.some(tag => tagVisible(tag, state));
 }
 function tagPills(tags) {

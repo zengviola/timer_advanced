@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v213</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v214</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportDeltaCountsCsv()" title="只导出上次点这个按钮到现在新增的完成次数，导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -484,8 +484,8 @@
       <div class="stat-value" id="statSeason" style="font-size:1.1rem">冬</div>
       <div class="stat-sub" id="statSeasonSub" style="white-space:nowrap;color:var(--muted)">距离春天还有 X 天</div>
     </div>
-    <div class="stat-card" id="ctxCard" style="cursor:pointer;user-select:none" onclick="toggleContext()" title="切换位置">
-      <div class="stat-label">当前位置</div>
+    <div class="stat-card" id="ctxCard" style="cursor:pointer;user-select:none" onclick="toggleContext()" title="切换状态">
+      <div class="stat-label">当前状态</div>
       <div class="stat-value" id="statCtx" style="font-size:0.9rem">公司</div>
       <div class="stat-sub"  id="statCtxSub">家庭任务已隐藏</div>
     </div>

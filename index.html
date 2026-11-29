@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v215</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v216</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportDeltaCountsCsv()" title="只导出上次点这个按钮到现在新增的完成次数，导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -954,12 +954,13 @@ const COOK_UNLOCK_KEY = '炒菜准备';
 const COOK_GRACE_MS   = 10 * 60000;
 let cookFreeUntil = 0;
 let cookTs        = 0;   // when this device last changed cookFreeUntil; the newest change wins across devices
-// While the current task has 刷牙 or 洗脸 in its name — started or not — the iPhone app unlocks every
-// app (it reads brushFreeUntil from the gist). Re-extended while the task stays current, so a
-// device that goes to sleep on it relocks on its own within BRUSH_GRACE_MS.
+// When a task with 刷牙 or 洗脸 in its name becomes current — started or not — the iPhone app
+// unlocks every app (it reads brushFreeUntil from the gist) for BRUSH_UNLOCK_MS, once. It used to
+// be re-extended for as long as the task stayed current, which left the phone open indefinitely.
 const BRUSH_UNLOCK_KEYS = ['刷牙', '洗脸'];  // 洗脸: the 指甲油/剪指甲/…/洗脸 routine
-const BRUSH_GRACE_MS   = 30 * 60000;
+const BRUSH_UNLOCK_MS  = 5 * 60000;
 let brushFreeUntil = 0;
+let brushUnlockFor = localStorage.getItem('tt_brushUnlockFor') || '';  // task id the 5 min were granted for
 let brushTs        = 0;   // like cookTs
 // 20:00–21:30 (device local time) is free: 消耗 can start at any balance and charges nothing.
 // On Fri/Sat nights the window runs from 20:00 all the way to midnight instead.
@@ -1670,11 +1671,19 @@ function startPause() {
 }
 
 function syncBrushUnlock() {
-  const until = cur && BRUSH_UNLOCK_KEYS.some(k => cur.name.includes(k)) ? Date.now() + (running ? left * 1000 : 0) + BRUSH_GRACE_MS : 0;
-  const expiring = until > 0 && brushFreeUntil - Date.now() < BRUSH_GRACE_MS / 3;
-  if ((until > 0) === (brushFreeUntil > 0) && !expiring) return;
+  const now = Date.now();
+  const isBrush = cur && BRUSH_UNLOCK_KEYS.some(k => cur.name.includes(k));
+  const key = isBrush ? String(cur.id) : '';
+  if (key === brushUnlockFor) return;  // same task still current: no extension
+  brushUnlockFor = key;
+  localStorage.setItem('tt_brushUnlockFor', key);
+  let until;
+  if (!isBrush) until = 0;                          // moved on: relock now
+  else if (brushFreeUntil > now) return;            // another device already granted this one
+  else until = now + BRUSH_UNLOCK_MS;
+  if (until === brushFreeUntil) return;
   brushFreeUntil = until;
-  brushTs = Date.now();
+  brushTs = now;
   if (cloudReady) pushToCloud();  // the phone gates on this; don't wait for the debounce
 }
 
@@ -3669,7 +3678,7 @@ setInterval(() => {
   if (todayStr() !== lastDay) dailyRollover();
   checkDailyTasks();
   checkDayHeld();
-  syncBrushUnlock();  // keeps extending it while a 刷牙 task stays current
+  syncBrushUnlock();  // grants the 5 min when a 刷牙 task becomes current
   if (reconcileTimeVisibility()) {
     if (!cur) loadNext(); else renderQ();
     save();

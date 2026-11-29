@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v216</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v217</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportDeltaCountsCsv()" title="只导出上次点这个按钮到现在新增的完成次数，导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1615,6 +1615,7 @@ function loadNext(autoStart = false) {
     }
   }
   cur = tasks.length > 0 ? tasks[0] : null;
+  let restored = false;
   if (cur) {
     if (cur._left !== undefined) {
       // Interrupted by cut-in: restore the saved remaining time
@@ -1626,12 +1627,16 @@ function loadNext(autoStart = false) {
       left  = _savedLeft;
       total = _savedTotal || cur.duration;
       _savedCurId = _savedLeft = _savedTotal = null;
+      restored = true;
     } else {
       left = cur.duration; total = cur.duration;
     }
   }
   renderAll();
   updateStats();
+  // 刷牙/洗脸 start on their own as soon as they come up (not after a page reload, which
+  // restores whatever state the task was left in).
+  if (cur && !restored && BRUSH_UNLOCK_KEYS.some(k => cur.name.includes(k))) autoStart = true;
   if (autoStart && cur) {
     running = true;
     recordStart();

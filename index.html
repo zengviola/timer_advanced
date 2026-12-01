@@ -440,9 +440,9 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v217</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v218</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
-    <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportDeltaCountsCsv()" title="只导出上次点这个按钮到现在新增的完成次数，导出后重新计起">📊 区间导出</button>
+    <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
   </div>
 
@@ -2014,36 +2014,61 @@ async function exportSegCountsCsv() {
   } finally { exportInProgress = false; }
 }
 
-// Same shape as exportSegCountsCsv(), but each count is relative to a per-task baseline
-// (_expBaseCount / _expBaseSeg) recorded the last time this was run — so it reports only
-// what changed since the previous 区间导出, not the lifetime total. First run ever behaves
-// like the total export (no baseline yet = everything counts as "since the beginning").
-// Marks a fresh baseline on every task afterward so the next run starts counting from here.
+// 区间导出 runs on the Mac mini (mac-export/timer_export.py, launchd every minute), so the
+// CSV always lands in the Mac mini's Dropbox folder whichever device the button is pressed
+// on. This page only pushes its latest counts, then drops a request into the gist
+// (timer_export_req.json). The Mac mini computes the delta against its own baseline
+// (timer_export_base.json — the per-task _expBaseCount/_expBaseSeg fields are no longer
+// updated; they only seeded that baseline once) and writes back an ack that pollCloud()
+// shows on the button.
+let deltaExportPending = +(localStorage.getItem('tt_deltaExportReq') || 0);
+let deltaExportResetTimer = null;
+function setDeltaExportBtn(text, title) {
+  const b = document.getElementById('deltaExportBtn');
+  if (!b) return;
+  b.textContent = text;
+  if (title) b.title = title;
+}
 async function exportDeltaCountsCsv() {
   if (exportInProgress) return;
+  if (!cloudToken || !cloudGistId) { alert('区间导出由 Mac mini 通过云同步完成，请先配置云同步。'); return; }
   exportInProgress = true;
+  clearTimeout(deltaExportResetTimer);
+  setDeltaExportBtn('⏳ 发送中…');
   try {
-    const rows = [['任务名', '小项', '本次统计次数']];
-    forEachExportableTask(t => {
-      const parts = t.name.split('/');
-      if (parts.length <= 1) {
-        rows.push([t.name, t.name, (t.count || 0) - (t._expBaseCount || 0)]);
-        return;
-      }
-      const counts = t.segCountsTotal || {};
-      const base = t._expBaseSeg || {};
-      parts.forEach(seg => rows.push([t.name, seg, (counts[seg] || 0) - (base[seg] || 0)]));
+    clearTimeout(syncTimer);
+    await pushToCloud();  // the Mac mini reads the cloud copy, so this device's latest counts go first
+    const ts = Date.now();
+    const res = await fetch(`https://api.github.com/gists/${cloudGistId}`, {
+      method: 'PATCH',
+      headers: { Authorization: `token ${cloudToken}`, 'Content-Type': 'application/json', Accept: 'application/vnd.github+json' },
+      body: JSON.stringify({ files: { 'timer_export_req.json': { content: JSON.stringify({ ts, device: navigator.userAgent.slice(0, 120) }) } } })
     });
-    await downloadCsv(rows, '区间', true);
-    const _now = Date.now();
-    forEachExportableTask(t => {
-      t._expBaseCount = t.count || 0;
-      t._expBaseSeg = Object.assign({}, t.segCountsTotal || {});
-      t._mtime = _now;  // so the new baseline wins the next cloud merge instead of being reverted
-    });
-    save();
+    if (!res.ok) throw new Error(res.status);
+    deltaExportPending = ts;
+    try { localStorage.setItem('tt_deltaExportReq', String(ts)); } catch(_) {}
+    setDeltaExportBtn('⏳ 等 Mac mini…', '已发出请求，Mac mini 一般 1～2 分钟内存好');
+  } catch (e) {
+    setDeltaExportBtn('📊 区间导出');
+    alert('区间导出请求没发出去（' + syncFailLabel('发送', e) + '），请稍后再试。');
   } finally { exportInProgress = false; }
 }
+// Called from pollCloud() with the gist's files: clears the pending state once the Mac mini
+// has exported a request at least as new as ours.
+function noteDeltaExportAck(files) {
+  if (!deltaExportPending) return;
+  const raw = files?.['timer_export_base.json']?.content;
+  if (!raw) return;
+  let ack;
+  try { ack = JSON.parse(raw); } catch(_) { return; }
+  if (!ack || (ack.reqTs || 0) < deltaExportPending) return;
+  deltaExportPending = 0;
+  try { localStorage.removeItem('tt_deltaExportReq'); } catch(_) {}
+  setDeltaExportBtn('✅ 已导出', `Mac mini 已存好：${ack.file}（${ack.rows} 行）`);
+  clearTimeout(deltaExportResetTimer);
+  deltaExportResetTimer = setTimeout(() => setDeltaExportBtn('📊 区间导出', `上次导出：${ack.file}`), 60000);
+}
+if (deltaExportPending) setDeltaExportBtn('⏳ 等 Mac mini…', '已发出请求，Mac mini 一般 1～2 分钟内存好');
 
 function doComplete() {
   if (!cur) return;
@@ -4056,6 +4081,7 @@ function getCloudPayload() {
     coins, coinsToday, coinsTodayDate: lastDay, coinsTs,
     skippedTasks, shelvedTasks, inboxItems, inboxTs, removedInboxIds, deletedTaskIds, tasksTs,
     heldTasks, timeHeldTasks, locState, smallCount, spendDifficulty,
+    dayHeldTasks,  // not read back by any device — only so the Mac mini's 区间导出 sees these tasks' counts too
     left, total, curId: cur ? cur.id : -1,
     spendingCoins, spendTs: Date.now(),
     spendStateTs, spendStartAt, spendDeducted, spendStartCoins, spendGross, spendEarned, spendAliveAt,
@@ -4637,6 +4663,7 @@ async function pollCloud() {
         setChip('ok', '☁ 已同步');
       }
     }
+    noteDeltaExportAck(gist.files);
     noteAppsInUse(gist.files);  // before cloudFresh lets spendTick charge the minutes since
   } catch(e) {
   } finally {

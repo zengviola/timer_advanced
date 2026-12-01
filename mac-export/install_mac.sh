@@ -9,7 +9,9 @@ LOG_DIR="$HOME/Library/Logs/timer-export"
 mkdir -p "$LOG_DIR" "$HOME/Library/LaunchAgents"
 chmod +x "$DIR/run_mac.sh"
 
-if ! security find-generic-password -s timer-gist-token >/dev/null 2>&1 || [[ $1 == --token ]]; then
+# run_mac.sh falls back to git's own GitHub credential in the Keychain, so a separate token
+# is only needed if that one ever lacks gist scope (pass --token).
+if [[ $1 == --token ]]; then
   echo "粘贴计时器云同步用的 GitHub 令牌（网页 ☁ 设置里填的那个），回车："
   read -rs token
   [[ -n $token ]] || { echo "没有输入令牌"; exit 1; }

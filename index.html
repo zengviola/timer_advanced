@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v222</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v223</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -3716,6 +3716,24 @@ function migrateTaskTags(t) {
 function migrateAllTags() {
   [tasks, bigTasks, dailyDefs, done, heldTasks, dayHeldTasks, timeHeldTasks, shelvedTasks].forEach(arr => arr.forEach(migrateTaskTags));
   skippedTasks.forEach(s => migrateTaskTags(s.task));
+  syncDailyInstancesFromDefs();
+}
+// Today's not-yet-done instances of a daily def, wherever they currently sit.
+function dailyInstancesOf(defId) {
+  return [tasks, heldTasks, timeHeldTasks, dayHeldTasks, shelvedTasks, skippedTasks.map(s => s.task)]
+    .flatMap(arr => arr.filter(t => t && t.type === 'daily' && t.dailyId === defId));
+}
+// Self-heal: an instance whose tags/出现的时间 drifted from its def (an edit made before the
+// saveModal() fix above only reached instances in `tasks`) is brought back in line with it.
+// Called before every reconcile, so the corrected task moves to where it belongs right away.
+function syncDailyInstancesFromDefs() {
+  const key = v => JSON.stringify(v || null);
+  dailyDefs.forEach(def => dailyInstancesOf(def.id).forEach(t => {
+    if (key(t.tags) === key(def.tags) && (t.timeSlot || '') === (def.timeSlot || '')) return;
+    if (def.tags) t.tags = def.tags.slice(); else delete t.tags;
+    if (def.timeSlot) t.timeSlot = def.timeSlot; else delete t.timeSlot;
+    t._mtime = Date.now();
+  }));
 }
 
 // ── Daily Reset Check (every minute) ──
@@ -3971,11 +3989,17 @@ function saveModal() {
     // Sync name+duration to daily def's active queue instance (and vice versa)
     if (oldType === 'daily' && newType === 'daily') {
       if (editingSrc === 'daily') {
-        const qt = tasks.find(t => t.dailyId === editingId);
-        if (qt) {
+        // Today's instance may not be in `tasks` at all — it's in heldTasks/timeHeldTasks while
+        // its tags/time don't match right now, which is exactly when a tag edit (e.g. adding
+        // 出去 to show it there) matters most. Looking only in `tasks` left it stuck hidden.
+        const insts = dailyInstancesOf(editingId);
+        insts.forEach(qt => {
           qt.duration = secs; if (newName) qt.name = newName;
           qt.tags = task.tags ? task.tags.slice() : undefined; if (!qt.tags) delete qt.tags;
           qt.timeSlot = task.timeSlot || undefined; if (!qt.timeSlot) delete qt.timeSlot;
+          qt._mtime = Date.now();
+        });
+        if (insts.length) {
           // Re-check now instead of waiting for the periodic sweep, same reason checkDailyTasks()
           // is re-run right after a day-restriction change above.
           reconcileLocVisibility();

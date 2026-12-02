@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v218</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v221</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -716,8 +716,8 @@
         <button class="type-btn" data-slot="after" onclick="setSelTimeSlot('after')">18点以后</button>
         <button class="type-btn" data-slot="before" onclick="setSelTimeSlot('before')">18点以前</button>
       </div>
-      <select id="timeSlotHourAfter" style="display:none" onchange="setSelTimeSlot('after')"><option value="0">0点</option><option value="1">1点</option><option value="2">2点</option><option value="3">3点</option><option value="4">4点</option><option value="5">5点</option><option value="6">6点</option><option value="7">7点</option><option value="8">8点</option><option value="9">9点</option><option value="10">10点</option><option value="11">11点</option><option value="12">12点</option><option value="13">13点</option><option value="14">14点</option><option value="15">15点</option><option value="16">16点</option><option value="17">17点</option><option value="18" selected>18点</option><option value="19">19点</option><option value="20">20点</option><option value="21">21点</option><option value="22">22点</option><option value="23">23点</option></select>
-      <select id="timeSlotHourBefore" style="display:none" onchange="setSelTimeSlot('before')"><option value="0">0点</option><option value="1">1点</option><option value="2">2点</option><option value="3">3点</option><option value="4">4点</option><option value="5">5点</option><option value="6">6点</option><option value="7">7点</option><option value="8">8点</option><option value="9">9点</option><option value="10">10点</option><option value="11">11点</option><option value="12">12点</option><option value="13">13点</option><option value="14">14点</option><option value="15">15点</option><option value="16">16点</option><option value="17">17点</option><option value="18" selected>18点</option><option value="19">19点</option><option value="20">20点</option><option value="21">21点</option><option value="22">22点</option><option value="23">23点</option></select>
+      <select id="timeSlotHourAfter" style="display:none" onchange="setSelTimeSlot('afterHour')"><option value="0">0点</option><option value="1">1点</option><option value="2">2点</option><option value="3">3点</option><option value="4">4点</option><option value="5">5点</option><option value="6">6点</option><option value="7">7点</option><option value="8">8点</option><option value="9">9点</option><option value="10">10点</option><option value="11">11点</option><option value="12">12点</option><option value="13">13点</option><option value="14">14点</option><option value="15">15点</option><option value="16">16点</option><option value="17">17点</option><option value="18" selected>18点</option><option value="19">19点</option><option value="20">20点</option><option value="21">21点</option><option value="22">22点</option><option value="23">23点</option></select>
+      <select id="timeSlotHourBefore" style="display:none" onchange="setSelTimeSlot('beforeHour')"><option value="0">0点</option><option value="1">1点</option><option value="2">2点</option><option value="3">3点</option><option value="4">4点</option><option value="5">5点</option><option value="6">6点</option><option value="7">7点</option><option value="8">8点</option><option value="9">9点</option><option value="10">10点</option><option value="11">11点</option><option value="12">12点</option><option value="13">13点</option><option value="14">14点</option><option value="15">15点</option><option value="16">16点</option><option value="17">17点</option><option value="18" selected>18点</option><option value="19">19点</option><option value="20">20点</option><option value="21">21点</option><option value="22">22点</option><option value="23">23点</option></select>
     </div>
 
     <!-- Big trigger config -->
@@ -794,8 +794,8 @@
         <button class="type-btn" data-slot="after" onclick="setModalTimeSlot('after')">18点以后</button>
         <button class="type-btn" data-slot="before" onclick="setModalTimeSlot('before')">18点以前</button>
       </div>
-      <select id="modalTimeSlotHourAfter" style="display:none" onchange="setModalTimeSlot('after')"><option value="0">0点</option><option value="1">1点</option><option value="2">2点</option><option value="3">3点</option><option value="4">4点</option><option value="5">5点</option><option value="6">6点</option><option value="7">7点</option><option value="8">8点</option><option value="9">9点</option><option value="10">10点</option><option value="11">11点</option><option value="12">12点</option><option value="13">13点</option><option value="14">14点</option><option value="15">15点</option><option value="16">16点</option><option value="17">17点</option><option value="18" selected>18点</option><option value="19">19点</option><option value="20">20点</option><option value="21">21点</option><option value="22">22点</option><option value="23">23点</option></select>
-      <select id="modalTimeSlotHourBefore" style="display:none" onchange="setModalTimeSlot('before')"><option value="0">0点</option><option value="1">1点</option><option value="2">2点</option><option value="3">3点</option><option value="4">4点</option><option value="5">5点</option><option value="6">6点</option><option value="7">7点</option><option value="8">8点</option><option value="9">9点</option><option value="10">10点</option><option value="11">11点</option><option value="12">12点</option><option value="13">13点</option><option value="14">14点</option><option value="15">15点</option><option value="16">16点</option><option value="17">17点</option><option value="18" selected>18点</option><option value="19">19点</option><option value="20">20点</option><option value="21">21点</option><option value="22">22点</option><option value="23">23点</option></select>
+      <select id="modalTimeSlotHourAfter" style="display:none" onchange="setModalTimeSlot('afterHour')"><option value="0">0点</option><option value="1">1点</option><option value="2">2点</option><option value="3">3点</option><option value="4">4点</option><option value="5">5点</option><option value="6">6点</option><option value="7">7点</option><option value="8">8点</option><option value="9">9点</option><option value="10">10点</option><option value="11">11点</option><option value="12">12点</option><option value="13">13点</option><option value="14">14点</option><option value="15">15点</option><option value="16">16点</option><option value="17">17点</option><option value="18" selected>18点</option><option value="19">19点</option><option value="20">20点</option><option value="21">21点</option><option value="22">22点</option><option value="23">23点</option></select>
+      <select id="modalTimeSlotHourBefore" style="display:none" onchange="setModalTimeSlot('beforeHour')"><option value="0">0点</option><option value="1">1点</option><option value="2">2点</option><option value="3">3点</option><option value="4">4点</option><option value="5">5点</option><option value="6">6点</option><option value="7">7点</option><option value="8">8点</option><option value="9">9点</option><option value="10">10点</option><option value="11">11点</option><option value="12">12点</option><option value="13">13点</option><option value="14">14点</option><option value="15">15点</option><option value="16">16点</option><option value="17">17点</option><option value="18" selected>18点</option><option value="19">19点</option><option value="20">20点</option><option value="21">21点</option><option value="22">22点</option><option value="23">23点</option></select>
     </div>
     <div class="fg" id="modalTrigRow" style="display:none">
       <label class="fl">每 N 次小循环触发</label>
@@ -1043,51 +1043,61 @@ function tagPills(tags) {
 }
 let selTags       = [];    // selected tags in add form (multi-select)
 let selDays       = [];    // selected days for add form ([] = every day)
-let selTimeSlot   = '';    // '' | 'N点以后' | 'N点以前' — selected time-of-day restriction in add form (single-select)
+let selTimeSlot   = '';    // '' | 'N点以后' | 'N点以前' | 'N点以后 M点以前' — selected time-of-day restriction in add form
 
 // A task with no timeSlot always shows; 'N点以后' only shows from N:00 on, 'N点以前' only
-// shows before N:00. Legacy '6pm以后' (from before the hour was adjustable) is read as
-// '18点以后', and legacy '其他' (from before 以前 had its own adjustable hour) as '18点以前'.
-function slotAfterHour(slot) {
-  if (slot === '6pm以后') return 18;
-  const m = /^(\d{1,2})点以后$/.exec(slot || '');
-  return m ? parseInt(m[1]) : null;
+// shows before N:00, and both together ('N点以后 M点以前') only between N:00 and M:00 —
+// wrapping past midnight when N >= M (e.g. '22点以后 6点以前'). Legacy '6pm以后' (from before
+// the hour was adjustable) is read as '18点以后', and legacy '其他' (from before 以前 had its
+// own adjustable hour) as '18点以前'.
+function parseTimeSlot(slot) {
+  if (slot === '6pm以后') return { after: 18, before: null };
+  if (slot === '其他')    return { after: null, before: 18 };
+  const a = /(\d{1,2})点以后/.exec(slot || '');
+  const b = /(\d{1,2})点以前/.exec(slot || '');
+  return { after: a ? parseInt(a[1]) : null, before: b ? parseInt(b[1]) : null };
 }
-function slotBeforeHour(slot) {
-  if (slot === '其他') return 18;
-  const m = /^(\d{1,2})点以前$/.exec(slot || '');
-  return m ? parseInt(m[1]) : null;
+function formatTimeSlot(after, before) {
+  return [after !== null ? `${after}点以后` : '', before !== null ? `${before}点以前` : '']
+    .filter(Boolean).join(' ');
 }
 function timeSlotVisible(slot) {
   if (!slot) return true;
-  const afterH = slotAfterHour(slot);
-  if (afterH !== null) return new Date().getHours() >= afterH;
-  const beforeH = slotBeforeHour(slot);
-  if (beforeH !== null) return new Date().getHours() < beforeH;
+  const { after, before } = parseTimeSlot(slot);
+  const h = new Date().getHours();
+  if (after !== null && before !== null)
+    return after < before ? (h >= after && h < before) : (h >= after || h < before);
+  if (after !== null) return h >= after;
+  if (before !== null) return h < before;
   return true;
 }
-// Shared by the add form and the edit modal: 'after'/'before' mean "N点以后"/"N点以前" with
-// N from their respective hour dropdowns.
-function applyTimeSlotToggle(toggleId, afterSelId, beforeSelId, slot) {
+// Shared by the add form and the edit modal. `action` is either a stored slot string to show
+// (when a task is loaded into the form) or a click: '' = 不限 (clears both), 'after'/'before'
+// toggle that half on/off independently, 'afterHour'/'beforeHour' = its hour dropdown changed
+// (turns that half on). Returns the resulting slot string ('' when unrestricted).
+function applyTimeSlotToggle(toggleId, afterSelId, beforeSelId, current, action) {
   const afterSel  = document.getElementById(afterSelId);
   const beforeSel = document.getElementById(beforeSelId);
-  if (slot === 'after')  slot = `${afterSel.value}点以后`;
-  if (slot === 'before') slot = `${beforeSel.value}点以前`;
-  const afterH  = slotAfterHour(slot);
-  const beforeH = slotBeforeHour(slot);
-  if (afterH  !== null) { afterSel.value  = afterH;  slot = `${afterH}点以后`; }
-  if (beforeH !== null) { beforeSel.value = beforeH; slot = `${beforeH}点以前`; }
-  afterSel.style.display  = afterH  !== null ? '' : 'none';
-  beforeSel.style.display = beforeH !== null ? '' : 'none';
+  let { after, before } = parseTimeSlot(current);
+  if (action === '') { after = null; before = null; }
+  else if (action === 'after')      after  = after  !== null ? null : parseInt(afterSel.value);
+  else if (action === 'before')     before = before !== null ? null : parseInt(beforeSel.value);
+  else if (action === 'afterHour')  after  = parseInt(afterSel.value);
+  else if (action === 'beforeHour') before = parseInt(beforeSel.value);
+  else ({ after, before } = parseTimeSlot(action));
+  if (after  !== null) afterSel.value  = after;
+  if (before !== null) beforeSel.value = before;
+  afterSel.style.display  = after  !== null ? '' : 'none';
+  beforeSel.style.display = before !== null ? '' : 'none';
   document.querySelectorAll(`#${toggleId} .type-btn`).forEach(b => {
-    const on = b.dataset.slot === 'after'  ? afterH  !== null
-             : b.dataset.slot === 'before' ? beforeH !== null
-             : b.dataset.slot === slot;
+    const on = b.dataset.slot === 'after'  ? after  !== null
+             : b.dataset.slot === 'before' ? before !== null
+             : after === null && before === null;
     b.className = 'type-btn' + (on ? ' on on-once' : '');
     if (b.dataset.slot === 'after')  b.textContent = `${afterSel.value}点以后`;
     if (b.dataset.slot === 'before') b.textContent = `${beforeSel.value}点以前`;
   });
-  return slot;
+  return formatTimeSlot(after, before);
 }
 function timeSlotPill(slot) {
   return slot ? `<span class="pill">🕕 ${esc(slot)}</span>` : '';
@@ -3317,7 +3327,7 @@ function toggleSelDay(d) {
   });
 }
 function setSelTimeSlot(slot) {
-  selTimeSlot = applyTimeSlotToggle('timeSlotToggle', 'timeSlotHourAfter', 'timeSlotHourBefore', slot);
+  selTimeSlot = applyTimeSlotToggle('timeSlotToggle', 'timeSlotHourAfter', 'timeSlotHourBefore', selTimeSlot, slot);
 }
 function renderSpendDifficultyToggle() {
   document.querySelectorAll('#spendDifficultyToggle .type-btn').forEach(b => {
@@ -3783,7 +3793,7 @@ function setModalDays(days) {
   });
 }
 function setModalTimeSlot(slot) {
-  modalTimeSlot = applyTimeSlotToggle('modalTimeSlotToggle', 'modalTimeSlotHourAfter', 'modalTimeSlotHourBefore', slot || '');
+  modalTimeSlot = applyTimeSlotToggle('modalTimeSlotToggle', 'modalTimeSlotHourAfter', 'modalTimeSlotHourBefore', modalTimeSlot, slot || '');
 }
 
 function setModalNameSegs(name) {

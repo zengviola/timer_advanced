@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v223</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v224</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -568,6 +568,10 @@
         <button class="btn" id="btnSpend" style="display:none;background:var(--surf2);color:var(--warn);border:1px solid var(--warn)">改为消耗</button>
         <button class="btn btn-muted" id="btnNextSeg" style="display:none" title="任务名按 / 分段，高亮切换到下一段">▶ 下一项</button>
       </div>
+    </div>
+
+    <div id="undoRow" style="display:none;justify-content:center;margin-top:8px">
+      <button class="btn btn-muted" id="btnUndo" onclick="undoComplete()">↩ 撤销完成</button>
     </div>
 
     <div id="timerHint" class="hint" style="display:none">
@@ -941,6 +945,10 @@ const SPEND_DEPLETION_WARN_MINS = [5, 10, 27];  // minutes into overdraft to re-
 const SPEND_DEPLETION_STOP_MIN  = 30;           // minutes into overdraft to auto-stop 消耗 instead of running unattended for hours
 let spendLastHeartbeat = 0;  // last time spendTick() force-pushed just to keep spendTs fresh (see spendTick)
 let spendConfirmedAt    = 0;  // last time someone answered 继续 to the night check-in (0 = not yet this session)
+// How much the session's charges actually took off coinsToday (it floors at 0, so usually far
+// less than spendGross). A check-in refund gives back at most this much to coinsToday: it used
+// to add the whole refund, so a session that started at 今日金币 0 showed +30 as if earned.
+let spendTodayTaken = 0;
 let spendGrossAtConfirm = 0;  // spendGross at that moment; an unanswered next check-in refunds what's charged after it, capped at 30 minutes' worth
 let stopAfterSync = 0;  // when 停止 was pressed while the page was still pulling after a wake: stop once it has
 const STOP_SYNC_WAIT_MS = 8000;  // …or after this long regardless, settling with what this device knows
@@ -2082,6 +2090,7 @@ if (deltaExportPending) setDeltaExportBtn('⏳ 等 Mac mini…', '已发出请�
 
 function doComplete() {
   if (!cur) return;
+  const undoState = takeUndoSnapshot();
   clearInterval(ticker); running = false;
 
   const t = tasks.shift();
@@ -2101,6 +2110,7 @@ function doComplete() {
 
   if (t.type === 'once') {
     t.count = 1;
+    t._mtime = Date.now();  // undo compares this against the restored live copy (pruneDoneAgainstLive)
     done.unshift(t);
     renderDone();
 
@@ -2142,7 +2152,7 @@ function doComplete() {
     const def = dailyDefs.find(d => d.id === t.dailyId);
     if (def) { def.count++; def.lastCompleted = todayStr(); }
     t.count = def ? def.count : t.count + 1;
-    done.unshift({ ...t, doneDate: todayStr() });
+    done.unshift({ ...t, doneDate: todayStr(), _mtime: Date.now() });
     // Counts toward the 大循环 trigger counter too, same as 小循环/大循环 completions —
     // otherwise a day with only daily tasks left to do still couldn't advance it.
     smallCount++;
@@ -2151,8 +2161,78 @@ function doComplete() {
     renderDaily();
   }
 
+  armUndo(undoState, t, earned);
   loadNext(true);
   save();
+}
+
+// ── 撤销完成: one level of undo for a mis-pressed 完成 ──
+// A snapshot of every queue list + the counters doComplete() touches, taken right before it
+// runs. Undo restores it and stamps a fresh _mtime on every task that differs, so the restored
+// copies win the next cloud merge. Two things merges would otherwise put back:
+//  - completion counts merge as max (foldCounts), so the undone task carries _countsResetAt
+//    and foldCounts takes its counts as-is over any copy older than that;
+//  - done is a union merge, so a done entry whose id is live again with a newer _mtime is
+//    dropped (pruneDoneAgainstLive) wherever done is merged.
+const UNDO_MS = 5 * 60000;
+let undoState = null, undoTimer = null;
+const UNDO_LISTS = ['tasks', 'bigTasks', 'dailyDefs', 'done', 'heldTasks', 'timeHeldTasks', 'dayHeldTasks'];
+function takeUndoSnapshot() {
+  return JSON.parse(JSON.stringify({
+    tasks, bigTasks, dailyDefs, done, heldTasks, timeHeldTasks, dayHeldTasks,
+    smallCount, completedToday, left, total, overSecs, curId: cur ? cur.id : null,
+  }));
+}
+function armUndo(state, t, earned) {
+  state.earned = earned; state.name = t.name; state.wasSpending = spendingCoins; state.at = Date.now();
+  undoState = state;
+  const btn = document.getElementById('btnUndo');
+  if (btn) btn.textContent = `↩ 撤销完成「${t.name.length > 14 ? t.name.slice(0, 14) + '…' : t.name}」` + (earned ? `（-${earned} 金币）` : '');
+  const row = document.getElementById('undoRow');
+  if (row) row.style.display = 'flex';
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(clearUndo, UNDO_MS);
+}
+function clearUndo() {
+  undoState = null; clearTimeout(undoTimer); undoTimer = null;
+  const row = document.getElementById('undoRow');
+  if (row) row.style.display = 'none';
+}
+function undoComplete() {
+  const st = undoState;
+  if (!st) return;
+  clearUndo();
+  clearInterval(ticker); running = false; timerStartedAt = null;
+  const now = Date.now(), strip = t => { const { _mtime, ...rest } = t; return JSON.stringify(rest); };
+  const current = new Map();
+  const now_ = { tasks, bigTasks, dailyDefs, done, heldTasks, timeHeldTasks, dayHeldTasks };
+  for (const k of UNDO_LISTS) for (const t of now_[k]) if (t && t.id != null) current.set(t.id, strip(t));
+  for (const k of UNDO_LISTS) for (const t of st[k]) {
+    if (!t || t.id == null) continue;
+    if (current.get(t.id) !== strip(t)) t._mtime = now;
+    if (t.id === st.curId) { t._mtime = now; t._countsResetAt = now; }
+  }
+  tasks = st.tasks; bigTasks = st.bigTasks; dailyDefs = st.dailyDefs; done = st.done;
+  heldTasks = st.heldTasks; timeHeldTasks = st.timeHeldTasks; dayHeldTasks = st.dayHeldTasks;
+  smallCount = st.smallCount; completedToday = st.completedToday;
+  coins -= st.earned; coinsToday = Math.max(0, coinsToday - st.earned); coinsTs = now;
+  if (st.wasSpending && spendingCoins) spendEarned = Math.max(0, spendEarned - st.earned);
+  // Back to the undone task, paused where it was when 完成 was pressed.
+  cur = tasks.find(t => t.id === st.curId) || (tasks.length ? tasks[0] : null);
+  if (cur && tasks[0] !== cur) { tasks = [cur, ...tasks.filter(t => t !== cur)]; }
+  if (cur && cur.id === st.curId) { left = st.left; total = st.total; overSecs = st.overSecs; }
+  else if (cur) { left = cur.duration; total = cur.duration; overSecs = 0; }
+  btnSP.textContent = '继续';
+  renderAll(); renderBig(); renderDone(); renderDaily(); updateStats();
+  syncCookUnlock(); syncBrushUnlock();
+  save();
+  if (cloudReady) pushToCloud();
+}
+function pruneDoneAgainstLive(list) {
+  const live = new Map();
+  for (const l of liveTaskLists()) for (const t of l) if (t && t.id != null) live.set(t.id, t._mtime || 0);
+  if (cur && cur.id != null) live.set(cur.id, Math.max(live.get(cur.id) || 0, cur._mtime || 0));
+  return list.filter(d => !(live.has(d.id) && live.get(d.id) > (d._mtime || 0)));
 }
 
 function triggerBigNow(id) {
@@ -2611,7 +2691,7 @@ function toggleSpendCoins() {
     showSpendSummary();
     clearInterval(spendInterval); spendInterval = null;
     spendingCoins = false; spendStartAt = null; spendDeducted = 0; spendStartCoins = 0;
-    spendGross = 0; spendEarned = 0; spendStateTs = Date.now();
+    spendGross = 0; spendEarned = 0; spendStateTs = Date.now(); spendTodayTaken = 0;
     spendConfirmedAt = 0; spendGrossAtConfirm = 0; spendAliveAt = 0; hideCheckin();
     spendDepletedAt = 0; spendWarnIdx = 0; daySafetyOn = false;
     updateStats(); save();
@@ -2646,6 +2726,7 @@ function startSpendCoins() {
   spendDeducted   = 0;
   spendStartCoins = coins;
   spendGross      = 0;
+  spendTodayTaken = 0;
   spendEarned     = 0;
   spendAlarmFired = false;
   spendDepletedAt = 0; spendWarnIdx = 0;
@@ -2714,6 +2795,7 @@ function convertToSpend() {
   const minutes = Math.round(elapsedSecs / 60);
   if (minutes > 0) {
     coins = Math.max(0, coins - minutes);
+    if (spendingCoins) spendTodayTaken += Math.min(minutes, coinsToday);
     coinsToday = Math.max(0, coinsToday - minutes);
     coinsTs = Date.now();
     // This is itself a coin loss during the active 消耗 session — fold it into spendGross
@@ -2854,10 +2936,11 @@ function checkinRefundAmount() {
 
 function autoStopSpend() {
   const refund = checkinRefundAmount();
-  coins += refund; coinsToday += refund; coinsTs = Date.now();
+  const todayBack = Math.min(refund, spendTodayTaken);
+  coins += refund; coinsToday += todayBack; coinsTs = Date.now();
   clearInterval(spendInterval); spendInterval = null;
   spendingCoins = false; spendStartAt = null; spendDeducted = 0; spendStartCoins = 0;
-  spendGross = 0; spendEarned = 0; spendStateTs = Date.now();
+  spendGross = 0; spendEarned = 0; spendStateTs = Date.now(); spendTodayTaken = 0;
   spendConfirmedAt = 0; spendGrossAtConfirm = 0; spendAliveAt = 0;
   spendDepletedAt = 0; spendWarnIdx = 0; daySafetyOn = false;
   hideCheckin();
@@ -2890,6 +2973,7 @@ function chargeDueSpend() {
       const minuteStart = spendStartAt + (m - 1) * 60000;
       if (isFreeTime(minuteStart)) continue;
       coins -= rate;
+      spendTodayTaken += Math.min(rate, coinsToday);
       coinsToday = Math.max(0, coinsToday - rate);
       spendGross += rate;
     }
@@ -3424,7 +3508,7 @@ function saveLocal() {
     localStorage.setItem('tt_spendEarned',  spendEarned);
     localStorage.setItem('tt_spendDeducted', spendDeducted);
     localStorage.setItem('tt_spendStateTs', spendStateTs);
-    localStorage.setItem('tt_spendCheckin', JSON.stringify([spendConfirmedAt, spendGrossAtConfirm]));
+    localStorage.setItem('tt_spendCheckin', JSON.stringify([spendConfirmedAt, spendGrossAtConfirm, spendTodayTaken]));
     localStorage.setItem('tt_spendAliveAt', spendAliveAt);
     localStorage.setItem('tt_spendDepletedAt', spendDepletedAt);
     localStorage.setItem('tt_spendWarnIdx', spendWarnIdx);
@@ -3631,7 +3715,7 @@ function load() {
       spendStartCoins = spc !== null ? (parseInt(spc) || 0) : coins;
       spendGross      = spg !== null ? (parseInt(spg) || 0) : 0;
       spendEarned     = spe !== null ? (parseInt(spe) || 0) : 0;
-      [spendConfirmedAt, spendGrossAtConfirm] = JSON.parse(localStorage.getItem('tt_spendCheckin') || '[0,0]');
+      [spendConfirmedAt, spendGrossAtConfirm, spendTodayTaken = 0] = JSON.parse(localStorage.getItem('tt_spendCheckin') || '[0,0]');
       spendAliveAt = parseInt(localStorage.getItem('tt_spendAliveAt')) || Date.now();  // pre-existing session: don't retroactively waive minutes
       if (spdd !== null) spendDeducted = parseInt(spdd) || 0;
       else spendDeducted = Math.floor((Date.now() - spendStartAt) / 60000);  // pre-fix save: assume minutes so far were already charged rather than charging them twice
@@ -4124,7 +4208,7 @@ function getCloudPayload() {
     left, total, curId: cur ? cur.id : -1,
     spendingCoins, spendTs: Date.now(),
     spendStateTs, spendStartAt, spendDeducted, spendStartCoins, spendGross, spendEarned, spendAliveAt,
-    spendConfirmedAt, spendGrossAtConfirm, spendDepletedAt, spendWarnIdx, daySafetyOn,
+    spendConfirmedAt, spendGrossAtConfirm, spendTodayTaken, spendDepletedAt, spendWarnIdx, daySafetyOn,
     stepsDate, stepsSeen, stepsCredited, stepsLog,
     takeoutLog,
     cookFreeUntil, cookTs, brushFreeUntil, brushTs,
@@ -4207,6 +4291,8 @@ function noteDeletedTasks() {
 // completion and 区间导出 later reports 0 for it. Max per key, never summed (shared history
 // would double-count). Same for the export baseline, which also only moves forward.
 function foldCounts(win, lose) {
+  // 撤销完成 lowered this task's counts on purpose: copies older than the undo can't raise them back.
+  if ((win._countsResetAt || 0) > (lose._mtime || 0)) return { ...win };
   const out = { ...win };
   const maxMap = (a, b) => {
     if (!a && !b) return undefined;
@@ -4293,6 +4379,7 @@ function applyCloudPayload(raw) {
     if (d.done          !== undefined) done          = mergeTaskQueue(done,          d.done,          remoteNewer || localQueueEmpty);
     tasks = dropDeleted(tasks); bigTasks = dropDeleted(bigTasks); dailyDefs = dropDeleted(dailyDefs);
     shelvedTasks = dropDeleted(shelvedTasks); heldTasks = dropDeleted(heldTasks); timeHeldTasks = dropDeleted(timeHeldTasks);
+    done = pruneDoneAgainstLive(done);
     tasksTs = Math.max(d.tasksTs || 0, tasksTs);
     mergeCloudInbox(d);
     // Math.max, not overwrite: a stale pull setting uid backward would let this device
@@ -4407,6 +4494,7 @@ function applyCloudSpend(d, tookCoins) {
       spendDeducted   = d.spendDeducted || 0;
       spendStartCoins = d.spendStartCoins ?? coins;
       spendGross      = d.spendGross || 0;
+      spendTodayTaken = d.spendTodayTaken || 0;
       spendEarned     = d.spendEarned || 0;
       spendConfirmedAt    = d.spendConfirmedAt || 0;
       spendAliveAt        = d.spendAliveAt || Date.now();
@@ -4418,7 +4506,7 @@ function applyCloudSpend(d, tookCoins) {
       spendInterval   = setInterval(spendTick, 1000);
     } else {
       spendingCoins = false; spendStartAt = null; spendDeducted = 0; spendStartCoins = 0;
-      spendGross = 0; spendEarned = 0;
+      spendGross = 0; spendEarned = 0; spendTodayTaken = 0;
       spendConfirmedAt = 0; spendGrossAtConfirm = 0; spendAliveAt = 0;
       spendDepletedAt = 0; spendWarnIdx = 0; daySafetyOn = false;
     }
@@ -4433,6 +4521,7 @@ function applyCloudSpend(d, tookCoins) {
     // side is further along, same as the comment above always intended.
     spendDeducted = Math.max(spendDeducted, d.spendDeducted || 0);
     spendGross    = Math.max(spendGross, d.spendGross || 0);
+    spendTodayTaken = Math.max(spendTodayTaken, d.spendTodayTaken || 0);
     spendEarned   = Math.max(spendEarned, d.spendEarned || 0);
     // Depletion clock: keep whichever started earlier (the more conservative, correct
     // answer for "how long have we been in overdraft"), and never let the warn count
@@ -4603,6 +4692,7 @@ async function pushToCloud(allowCreate = false) {
   payload.deletedTaskIds = deletedTaskIds;
   for (const key of ['tasks', 'bigTasks', 'dailyDefs', 'shelvedTasks', 'heldTasks', 'timeHeldTasks'])
     if (Array.isArray(payload[key])) payload[key] = dropDeleted(payload[key]);
+  if (Array.isArray(payload.done)) payload.done = pruneDoneAgainstLive(payload.done);
   const body = JSON.stringify({
     description: 'Timer Advanced — task data',
     public: false,

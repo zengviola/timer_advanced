@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v225</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v226</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1535,6 +1535,10 @@ function dedupeDailyAcrossDone() {
   });
   done = done.filter(t => t.type !== 'daily' || t.doneDate !== today || bestByDailyId.get(t.dailyId) === t);
   const completedIds = new Set(bestByDailyId.keys());
+  // A done-today entry also means the def is done today, even if a merge picked a def copy
+  // with an older lastCompleted — otherwise checkDailyTasks() re-creates the instance every
+  // minute and this function strips it again, forever.
+  dailyDefs.forEach(d => { if (completedIds.has(d.id)) d.lastCompleted = today; });
   dailyDefs.forEach(d => { if (d.lastCompleted === today) completedIds.add(d.id); });
   const strip = arr => arr.filter(t => !(t.type === 'daily' && completedIds.has(t.dailyId)));
   tasks         = strip(tasks);
@@ -1555,9 +1559,13 @@ function makeDailyInstance(def) {
   return task;
 }
 
+function doneToday(def) {
+  const today = todayStr();
+  return def.lastCompleted === today || done.some(t => t.type === 'daily' && t.dailyId === def.id && t.doneDate === today);
+}
 function injectDaily(def) {
   const today = todayStr();
-  if (def.lastCompleted === today) return;
+  if (doneToday(def)) return;
   if (!taskActiveToday(def)) return;
   const alreadyIn = dailyInstanceExists(def.id);
   if (alreadyIn) return;
@@ -1585,7 +1593,7 @@ function checkDailyTasks() {
     changed = true;
   }
   dailyDefs.forEach(def => {
-    if (def.lastCompleted === today) return;
+    if (doneToday(def)) return;
     if (def.skippedToday === today) return;  // skipped for today
     if (!taskActiveToday(def)) return;
     const alreadyIn = dailyInstanceExists(def.id);
@@ -2161,7 +2169,7 @@ function doComplete() {
   } else if (t.type === 'daily') {
     // Mark def as done today
     const def = dailyDefs.find(d => d.id === t.dailyId);
-    if (def) { def.count++; def.lastCompleted = todayStr(); }
+    if (def) { def.count++; def.lastCompleted = todayStr(); def._mtime = Date.now(); }  // _mtime: so this copy wins a merge
     t.count = def ? def.count : t.count + 1;
     done.unshift({ ...t, doneDate: todayStr(), _mtime: Date.now() });
     // Counts toward the 大循环 trigger counter too, same as 小循环/大循环 completions —
@@ -2241,8 +2249,11 @@ function undoComplete() {
 }
 function pruneDoneAgainstLive(list) {
   const live = new Map();
-  for (const l of liveTaskLists()) for (const t of l) if (t && t.id != null) live.set(t.id, t._mtime || 0);
-  if (cur && cur.id != null) live.set(cur.id, Math.max(live.get(cur.id) || 0, cur._mtime || 0));
+  // Keyed on _countsResetAt (set only by undoComplete), not _mtime: a stale device whose old
+  // copy of the task merely got a fresh _mtime must not erase a real completion (2026-12-05:
+  // that dropped 洗衣服 from done, brought it back, and made today's dailies regenerate).
+  for (const l of liveTaskLists()) for (const t of l) if (t && t.id != null) live.set(t.id, t._countsResetAt || 0);
+  if (cur && cur.id != null) live.set(cur.id, Math.max(live.get(cur.id) || 0, cur._countsResetAt || 0));
   return list.filter(d => !(live.has(d.id) && live.get(d.id) > (d._mtime || 0)));
 }
 

@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v227</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v228</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -3612,12 +3612,16 @@ function loadCoinLog() {
   if (!coinLog || typeof coinLog.last !== 'number' || !coinLog.h) coinLog = { since: Date.now(), last: coins, h: {} };
   return coinLog;
 }
-function recordCoinChange() {
+// atMs: when the change actually happened. Coins synced in from another device pass the cloud's
+// coinsTs, so a device that slept overnight files yesterday evening's earnings under yesterday
+// evening, not under the hour it woke up (2026-12-06: +22 showed up at 05:00 on the iPhone).
+function recordCoinChange(atMs) {
   if (!coinLogReady) return;
   const log = loadCoinLog();
   const delta = coins - log.last;
   if (!delta) return;
-  const k = coinHourKey(new Date());
+  const when = atMs && atMs < Date.now() && atMs > Date.now() - 8 * 86400000 ? atMs : Date.now();
+  const k = coinHourKey(new Date(when));
   const b = log.h[k] || (log.h[k] = [0, 0]);
   if (delta > 0) b[0] += delta; else b[1] -= delta;
   log.last = coins;
@@ -4527,6 +4531,7 @@ function mergeCloudInbox(d) {
 // between syncs both keep their own change instead of one clobbering the other. Returns
 // whether anything new was actually merged.
 function applyCloudCoins(d) {
+  try { recordCoinChange(); } catch(_) {}  // file this device's own pending change under now first
   let took = false;
   if (d.coins !== undefined && d.coins !== coinsBase) {
     coins += d.coins - coinsBase;
@@ -4539,6 +4544,7 @@ function applyCloudCoins(d) {
     took = true;
   }
   if (took) coinsTs = Math.max(coinsTs, d.coinsTs || 0);
+  if (took) try { recordCoinChange(d.coinsTs); } catch(_) {}
   return took;
 }
 

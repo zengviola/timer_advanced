@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v224</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v225</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -967,6 +967,16 @@ let cookTs        = 0;   // when this device last changed cookFreeUntil; the new
 // be re-extended for as long as the task stayed current, which left the phone open indefinitely.
 const BRUSH_UNLOCK_KEYS = ['刷牙', '洗脸'];  // 洗脸: the 指甲油/剪指甲/…/洗脸 routine
 const BRUSH_UNLOCK_MS  = 5 * 60000;
+// 吃饭 tasks use the same unlock, but for as long as the task stays current (capped at an hour);
+// moving on to another task relocks right away.
+const MEAL_UNLOCK_KEY = '吃饭';
+const MEAL_UNLOCK_MS  = 60 * 60000;
+function phoneUnlockMs(t) {
+  if (!t) return 0;
+  if (BRUSH_UNLOCK_KEYS.some(k => t.name.includes(k))) return BRUSH_UNLOCK_MS;
+  if (t.name.includes(MEAL_UNLOCK_KEY)) return MEAL_UNLOCK_MS;
+  return 0;
+}
 let brushFreeUntil = 0;
 let brushUnlockFor = localStorage.getItem('tt_brushUnlockFor') || '';  // task id the 5 min were granted for
 let brushTs        = 0;   // like cookTs
@@ -1695,7 +1705,8 @@ function startPause() {
 
 function syncBrushUnlock() {
   const now = Date.now();
-  const isBrush = cur && BRUSH_UNLOCK_KEYS.some(k => cur.name.includes(k));
+  const unlockMs = phoneUnlockMs(cur);
+  const isBrush = unlockMs > 0;
   const key = isBrush ? String(cur.id) : '';
   if (key === brushUnlockFor) return;  // same task still current: no extension
   brushUnlockFor = key;
@@ -1703,7 +1714,7 @@ function syncBrushUnlock() {
   let until;
   if (!isBrush) until = 0;                          // moved on: relock now
   else if (brushFreeUntil > now) return;            // another device already granted this one
-  else until = now + BRUSH_UNLOCK_MS;
+  else until = now + unlockMs;
   if (until === brushFreeUntil) return;
   brushFreeUntil = until;
   brushTs = now;

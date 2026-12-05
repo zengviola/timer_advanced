@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v226</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v227</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -2758,9 +2758,48 @@ function startSpendCoins() {
   spendConfirmedAt = 0; spendGrossAtConfirm = 0;
   spendAliveAt    = Date.now();
   updateStats(); save();
-  if (cloudReady) pushToCloud();  // same as above — push the new spendingCoins=true state immediately
   spendInterval = setInterval(spendTick, 1000);
+  confirmSpendReachedCloud();
   return true;
+}
+
+// The Mac guard and the iPhone only see 消耗 once the gist has it. A start that never got
+// uploaded (2026-12-05: the VM's Edge tab froze right after the click when the RDP window was
+// left, and the push landed 10 min later) looked fine here while Steam got closed. So say
+// plainly whether the cloud has it, and keep retrying until it does.
+let spendSyncToastTimer = null;
+function spendSyncToast(kind, text) {
+  let el = document.getElementById('spendSyncToast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'spendSyncToast';
+    el.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;max-width:min(92vw,520px);padding:12px 16px;border-radius:10px;font-weight:600;font-size:15px;line-height:1.4;box-shadow:0 6px 24px rgba(0,0,0,.35);text-align:center;color:#fff';
+    document.body.appendChild(el);
+  }
+  el.style.background = { wait: '#475569', ok: '#16a34a', fail: '#dc2626' }[kind];
+  el.textContent = text;
+  el.style.display = 'block';
+  clearTimeout(spendSyncToastTimer);
+  if (kind === 'ok') spendSyncToastTimer = setTimeout(() => { el.style.display = 'none'; }, 4000);
+}
+async function confirmSpendReachedCloud() {
+  if (!cloudToken) return;
+  const startAt = spendStartAt, t0 = Date.now();
+  spendSyncToast('wait', '↻ 正在通知云端「开始消耗」… 先别离开这个页面');
+  let failShown = false;
+  while (spendingCoins && spendStartAt === startAt) {
+    if (cloudReady && await pushToCloud()) {
+      spendSyncToast('ok', '✓ 云端已收到「开始消耗」，可以去玩了');
+      return;
+    }
+    if (!failShown && Date.now() - t0 >= 14000) {
+      failShown = true;
+      spendSyncToast('fail', '⚠ 云端还没收到「开始消耗」：Mac 会关 Steam、手机也不会解锁。别离开这个页面，正在重试…');
+    }
+    await new Promise(r => setTimeout(r, 5000));
+  }
+  const el = document.getElementById('spendSyncToast');
+  if (el) el.style.display = 'none';  // the session ended (or restarted) meanwhile
 }
 
 // ── Coin Alarm ──
@@ -4728,7 +4767,9 @@ async function pushToCloud(allowCreate = false) {
   try {
     let res;
     if (cloudGistId) {
-      res = await fetch(`https://api.github.com/gists/${cloudGistId}`, { method: 'PATCH', headers, body });
+      // Timed out like gistGet(): a hung upload must fail (and be retried), not hang forever.
+      const ctl = new AbortController(); setTimeout(() => ctl.abort(), 20000);
+      res = await fetch(`https://api.github.com/gists/${cloudGistId}`, { method: 'PATCH', headers, body, signal: ctl.signal });
     } else {
       res = await fetch('https://api.github.com/gists', { method: 'POST', headers, body });
     }
@@ -4748,9 +4789,11 @@ async function pushToCloud(allowCreate = false) {
       localStorage.setItem('tt_coinsTodayBase', coinsTodayBase);
     } catch(_) {}
     setChip('ok', '☁ 已同步');
+    return true;
   } catch(e) {
     console.error('Cloud push error', e);
     setChip('error', syncFailLabel('上传', e));
+    return false;
   }
 }
 

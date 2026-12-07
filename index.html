@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v228</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v229</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -2954,6 +2954,7 @@ function hideCheckin() {
 }
 
 // Returns true if it just stopped the session.
+let checkinVerifying = false, checkinVerifiedDue = 0;
 function checkSpendCheckin() {
   const modal = document.getElementById('spendCheckinModal');
   if (!modal) return false;
@@ -2962,7 +2963,18 @@ function checkSpendCheckin() {
   // must still honour a check-in that went unanswered at 21:47 the night before.
   if (now < due) { hideCheckin(); return false; }
   const deadline = due + CHECKIN_WAIT_MIN * 60000;
-  if (now >= deadline) { autoStopSpend(); return true; }
+  if (now >= deadline) {
+    // Before stopping, read the cloud once more: the check-in may have been answered on another
+    // device. Stop only if, after that fresh read, it is still unanswered (or the read failed).
+    if (cloudToken && checkinVerifiedDue !== due) {
+      if (!checkinVerifying) {
+        checkinVerifying = true;
+        pollCloud().finally(() => { checkinVerifying = false; checkinVerifiedDue = spendingCoins ? checkinDue() : 0; });
+      }
+      return false;
+    }
+    autoStopSpend(); return true;
+  }
   if (modal.style.display !== 'flex') {
     modal.style.display = 'flex';
     beep(); checkinBeep = setInterval(beep, 3000);
@@ -4608,7 +4620,10 @@ function applyCloudSpend(d, tookCoins) {
 function gistGet(url) {
   const ctl = new AbortController();
   setTimeout(() => ctl.abort(), 15000);
-  return fetch(url, { headers: { Authorization: `token ${cloudToken}`, Accept: 'application/vnd.github+json' }, signal: ctl.signal });
+  // no-store: GitHub sends max-age=60, so the browser could answer from a copy up to a minute
+  // old. A push built on that stale read overwrote a check-in answered on the phone (2026-12-08
+  // 07:29), and this device then auto-stopped the session and refunded coins.
+  return fetch(url, { headers: { Authorization: `token ${cloudToken}`, Accept: 'application/vnd.github+json' }, signal: ctl.signal, cache: 'no-store' });
 }
 
 async function findGistId() {

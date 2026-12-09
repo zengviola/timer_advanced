@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v229</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v230</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -4829,6 +4829,25 @@ let lastCmdTs = 0;
 function executeCmd(cmd) {
   if (!cmd || !cmd.ts || cmd.ts <= lastCmdTs) return;
   lastCmdTs = cmd.ts;
+  // 还在玩吗 answered on the Mac (金币守卫's dialog writes timer_cmd.json). Judged by the session's
+  // own timestamps, not by age, so a device that slept through it still honours it on waking.
+  if (cmd.type === 'checkinContinue') {
+    if (spendingCoins && spendStartAt && cmd.ts > spendStartAt && cmd.ts > (spendConfirmedAt || 0)) {
+      spendConfirmedAt = cmd.ts;
+      spendGrossAtConfirm = spendGross;
+      spendStateTs = Date.now();
+      hideCheckin();
+      updateStats(); save();
+      if (cloudReady) pushToCloud();
+    }
+    return;
+  }
+  if (cmd.type === 'checkinStop') {
+    if (spendingCoins && spendStartAt && cmd.ts > spendStartAt) { hideCheckin(); toggleSpendCoins(); }
+    return;
+  }
+  // Task commands only when fresh: a page loading later must not replay an old 完成/跳过.
+  if (Date.now() - cmd.ts > 2 * 60000) return;
   switch (cmd.type) {
     case 'pause':    if (running && cur) startPause(); break;
     case 'resume':   if (!running && cur) startPause(); break;

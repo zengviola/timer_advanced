@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v231</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v232</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1287,6 +1287,17 @@ function reconcileTimeVisibility() {
     changed = true;
   }
   return changed;
+}
+
+// 当前状态 switched on another device more recently: follow it here too, the same way a switch
+// on this device would (a current task that doesn't belong in the new state is put aside).
+function adoptCloudLoc(d) {
+  if (d.locState === undefined || (d.locStateTs || 0) <= locStateTs) return false;
+  locState = d.locState; locStateTs = d.locStateTs;
+  reconcileLocVisibility();
+  if (!cur) loadNext(); else renderQ();
+  renderContext();
+  return true;
 }
 
 function toggleContext() {
@@ -4749,12 +4760,7 @@ async function pushToCloud(allowCreate = false) {
         if ((d.tasksTs || 0) > tasksTs) cloudQueue = d;
         if (d.locState !== undefined && (d.locStateTs || 0) > locStateTs) {
           cloudLoc = d;
-          if (!running) {  // adopt now (a running countdown catches up on the next idle poll)
-            locState = d.locState; locStateTs = d.locStateTs;
-            reconcileLocVisibility();
-            if (!cur) loadNext(); else renderQ();
-            renderContext();
-          }
+          adoptCloudLoc(d);
         }
         if ((d.cookTs || 0) > cookTs) cloudCook = d;
         if ((d.brushTs || 0) > brushTs) cloudBrush = d;
@@ -4910,6 +4916,11 @@ async function pollCloud() {
         applyCloudPayload(dataRaw);
         updateStats(); save();
         setChip('ok', '☁ 已同步');
+      } else if (locNewer) {
+        // A task is counting down here, so the full payload isn't applied, but the state still follows.
+        adoptCloudLoc(d);
+        applyCloudSpend(d, applyCloudCoins(d));
+        updateStats(); save();
       } else if (coinsChanged || spendNewer || inboxChanged) {
         // Coins, 消耗, and the inbox don't touch the countdown, so these sync even mid-task.
         applyCloudSpend(d, applyCloudCoins(d));

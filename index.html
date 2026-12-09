@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v230</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v231</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1031,6 +1031,9 @@ let queueStampReady = !localStorage.getItem('tt_cloud_token');  // see saveLocal
 let _lastQueueSnap = null; // internal: snapshot used by save() to detect whether queue state actually changed
 let smallCount    = 0;   // cumulative small-cycle completions (drives big-cycle triggers)
 let locState      = 'work'; // 'home_before' | 'work' | 'home_after' — current location
+// When locState was last switched by hand. The newest switch wins across devices: without it a
+// device still on 家·下班后 kept flipping everyone back every time it pushed (2026-12-09).
+let locStateTs    = 0;
 let heldTasks     = [];    // tasks pulled out of the queue because their tag doesn't match locState
 let timeHeldTasks = [];    // tasks pulled out of the queue because their timeSlot doesn't match the current clock time
 const LOC_ORDER = ['home_before', 'work', 'home_after', 'out', 'guest'];
@@ -1288,12 +1291,14 @@ function reconcileTimeVisibility() {
 
 function toggleContext() {
   locState = LOC_ORDER[(LOC_ORDER.indexOf(locState) + 1) % LOC_ORDER.length];
+  locStateTs = Date.now();
   // reconcileLocVisibility() clears `cur` itself if it no longer belongs at the new location
   reconcileLocVisibility();
   if (!cur) loadNext();
   else renderQ();
   renderContext();
   save();
+  if (cloudReady) pushToCloud();  // other devices adopt it by locStateTs; don't wait for the debounce
 }
 
 // ── Inbox: zero-friction capture (no duration/type/tags to pick yet) — sort it into a
@@ -3597,6 +3602,7 @@ function saveLocal() {
     localStorage.setItem('tt_deletedTaskIds', JSON.stringify(deletedTaskIds));
     localStorage.setItem('tt_heldTasks',  JSON.stringify(heldTasks));
     localStorage.setItem('tt_locState',   locState);
+    localStorage.setItem('tt_locStateTs', locStateTs);
     localStorage.setItem('tt_smallCount', smallCount);
     localStorage.setItem('tt_dayHeld',    JSON.stringify(dayHeldTasks));
     localStorage.setItem('tt_timeHeld',   JSON.stringify(timeHeldTasks));
@@ -3829,6 +3835,7 @@ function load() {
     if (tot)_savedTotal = parseInt(tot);
     if (ci) _savedCurId = parseInt(ci);
     const ls = localStorage.getItem('tt_locState');
+    locStateTs = parseInt(localStorage.getItem('tt_locStateTs')) || 0;
     if (ls) {
       locState = ls;
       const held = localStorage.getItem('tt_heldTasks');
@@ -4280,7 +4287,7 @@ function getCloudPayload() {
     completedToday, completedTodayDate: lastDay,
     coins, coinsToday, coinsTodayDate: lastDay, coinsTs,
     skippedTasks, shelvedTasks, inboxItems, inboxTs, removedInboxIds, deletedTaskIds, tasksTs,
-    heldTasks, timeHeldTasks, locState, smallCount, spendDifficulty,
+    heldTasks, timeHeldTasks, locState, locStateTs, smallCount, spendDifficulty,
     dayHeldTasks,  // not read back by any device — only so the Mac mini's 区间导出 sees these tasks' counts too
     left, total, curId: cur ? cur.id : -1,
     spendingCoins, spendTs: Date.now(),
@@ -4478,8 +4485,12 @@ function applyCloudPayload(raw) {
     applyCloudSteps(d);
     applyCloudTakeout(d);
     if (d.skippedTasks !== undefined && (d.totalTodayDate || d.savedDate) === todayStr()) skippedTasks = d.skippedTasks;
-    if (d.locState   !== undefined) locState     = d.locState;
-    else if (d.workMode !== undefined) locState  = d.workMode ? 'work' : 'home_before';
+    // Newest hand switch wins; a payload without locStateTs (old page) only counts while no
+    // device has stamped one yet.
+    const cloudLocTs = d.locStateTs || 0;
+    if (d.locState !== undefined && (cloudLocTs > locStateTs || (!cloudLocTs && !locStateTs))) {
+      locState = d.locState; locStateTs = cloudLocTs;
+    } else if (d.locState === undefined && d.workMode !== undefined && !locStateTs) locState = d.workMode ? 'work' : 'home_before';
     // smallCount is cumulative now (never resets — see dailyRollover()), so no date gate
     // is needed: Math.max alone is correct, same reasoning as uid above. Drives the 大循环
     // trigger threshold (smallCount % every === 0); a stale pull rewinding it would stall
@@ -4722,6 +4733,7 @@ async function pushToCloud(allowCreate = false) {
   // from another device — otherwise e.g. this device's spend heartbeat would overwrite a
   // 停止 made on the other device, and neither would ever see it again.
   let cloudQueue = null;  // cloud's queue, when it's newer than ours — must not be overwritten below
+  let cloudLoc   = null;  // cloud's 当前状态, when switched more recently than ours
   let cloudCook  = null;  // cloud's 炒菜准备 unlock, when another device changed it more recently
   let cloudBrush = null;  // same for 刷牙
   if (cloudGistId) {
@@ -4735,6 +4747,15 @@ async function pushToCloud(allowCreate = false) {
         noteAppsInUse(files);
         mergeDeletedTaskIds(d.deletedTaskIds);
         if ((d.tasksTs || 0) > tasksTs) cloudQueue = d;
+        if (d.locState !== undefined && (d.locStateTs || 0) > locStateTs) {
+          cloudLoc = d;
+          if (!running) {  // adopt now (a running countdown catches up on the next idle poll)
+            locState = d.locState; locStateTs = d.locStateTs;
+            reconcileLocVisibility();
+            if (!cur) loadNext(); else renderQ();
+            renderContext();
+          }
+        }
         if ((d.cookTs || 0) > cookTs) cloudCook = d;
         if ((d.brushTs || 0) > brushTs) cloudBrush = d;
         // applyCloudCoins() merges deltas and is a no-op when nothing's actually new, so it's
@@ -4771,6 +4792,7 @@ async function pushToCloud(allowCreate = false) {
     }
     if (cloudQueue.tasksTs !== undefined) payload.tasksTs = cloudQueue.tasksTs;
   }
+  if (cloudLoc) { payload.locState = cloudLoc.locState; payload.locStateTs = cloudLoc.locStateTs; }  // never push an older switch over a newer one
   payload.deletedTaskIds = deletedTaskIds;
   for (const key of ['tasks', 'bigTasks', 'dailyDefs', 'shelvedTasks', 'heldTasks', 'timeHeldTasks'])
     if (Array.isArray(payload[key])) payload[key] = dropDeleted(payload[key]);
@@ -4880,10 +4902,11 @@ async function pollCloud() {
       const coinsChanged = (d.coins !== undefined && d.coins !== coinsBase)
         || (d.coinsToday !== undefined && (d.coinsTodayDate || d.savedDate) === todayStr() && d.coinsToday !== coinsTodayBase);
       const spendNewer = (d.spendStateTs || 0) > spendStateTs;
+      const locNewer = d.locState !== undefined && (d.locStateTs || 0) > locStateTs;
       // Merges immediately (idempotent — a no-op if already up to date); also tells us
       // below whether a render/save is needed purely for the inbox, independent of tasksTs.
       const inboxChanged = mergeCloudInbox(d);
-      if (!running && ((d.tasksTs || 0) > tasksTs || coinsChanged || spendNewer)) {
+      if (!running && ((d.tasksTs || 0) > tasksTs || coinsChanged || spendNewer || locNewer)) {
         applyCloudPayload(dataRaw);
         updateStats(); save();
         setChip('ok', '☁ 已同步');

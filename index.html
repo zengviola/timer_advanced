@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v233</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v234</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -3051,9 +3051,9 @@ function chargeDueSpend() {
   const elapsedMin = Math.min(Math.floor((Date.now() - spendStartAt) / 60000), coveredMin);
   const due = elapsedMin - spendDeducted;
   if (due > 0) {
-    // Keep deducting past 0 instead of stopping dead — the escalating overdraft alarm
-    // (below) is what's supposed to end the session (auto-stop at SPEND_DEPLETION_STOP_MIN
-    // minutes past depletion), not a deduction floor. No separate floor needed here anymore.
+    // Never below 0: the session ends the moment coins run out (spendTick). It used to keep
+    // charging into overdraft for 30 minutes of alarms, and a device catching up after sleep
+    // could take the balance to -100 (2026-12-09).
     const rate = SPEND_RATE[spendDifficulty] || 1;
     // Minute m covers [start + (m-1) min, start + m min); minutes starting in the free window cost nothing.
     // Minutes after the last moment any device was running this session (+ grace) cost nothing
@@ -3061,10 +3061,11 @@ function chargeDueSpend() {
     for (let m = spendDeducted + 1; m <= elapsedMin; m++) {
       const minuteStart = spendStartAt + (m - 1) * 60000;
       if (isFreeTime(minuteStart)) continue;
-      coins -= rate;
-      spendTodayTaken += Math.min(rate, coinsToday);
-      coinsToday = Math.max(0, coinsToday - rate);
-      spendGross += rate;
+      const take = Math.min(rate, Math.max(0, coins));
+      coins -= take;
+      spendTodayTaken += Math.min(take, coinsToday);
+      coinsToday = Math.max(0, coinsToday - take);
+      spendGross += take;
     }
     spendDeducted = elapsedMin;
     coinsTs = Date.now();
@@ -3093,6 +3094,13 @@ function spendTick() {
   if (stopAfterSync) { toggleSpendCoins(); return; }  // 停止 pressed before the pull finished
   chargeDueSpend();
   spendAliveAt = Date.now();
+  // Out of coins (outside free time, which costs nothing): stop 消耗 right away. The Mac guard
+  // and the iPhone treat a 0 balance as not spending too.
+  if (coins <= 0 && !isFreeTime()) {
+    startCoinAlarm();
+    toggleSpendCoins();
+    if (!spendingCoins) return;
+  }
   if (coins <= 0) {
     if (!spendAlarmFired) {
       spendAlarmFired = true;

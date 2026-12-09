@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v232</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v233</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -953,7 +953,7 @@ let spendGrossAtConfirm = 0;  // spendGross at that moment; an unanswered next c
 let stopAfterSync = 0;  // when 停止 was pressed while the page was still pulling after a wake: stop once it has
 const STOP_SYNC_WAIT_MS = 8000;  // …or after this long regardless, settling with what this device knows
 let spendAliveAt  = 0;   // last moment some device was actively running this 消耗 session (synced); minutes after it + grace aren't charged
-const UNATTENDED_GRACE_MS = 3 * 60000;
+const UNATTENDED_GRACE_MS = 7 * 60000;  // > PUSH_MIN_GAP_MS + heartbeat slack, so a live session never looks abandoned
 let spendStateTs  = 0;   // ms timestamp of the last local 消耗 start/stop; lets other devices adopt it without a stale pull undoing it
 // While a task whose name has 炒菜准备 is running, Bilibili is allowed on every device (the
 // iPhone app and the Mac/Windows guards read cookFreeUntil from the gist). It expires on its
@@ -3126,7 +3126,7 @@ function spendTick() {
   // Coin deduction only saves once per elapsed minute, which would otherwise leave spendTs
   // looking stale for up to a minute at a time to anything watching it externally (e.g. a
   // Steam-blocking guard script) during a session that's genuinely still active every second.
-  if (cloudReady && Date.now() - spendLastHeartbeat > 60000) {
+  if (cloudReady && Date.now() - spendLastHeartbeat > 5 * 60000) {  // GitHub allows only 100 gist writes/hour per account
     spendLastHeartbeat = Date.now();
     pushToCloud();
   }
@@ -4739,6 +4739,8 @@ async function loadFromCloud() {
 async function pushToCloud(allowCreate = false) {
   if (!cloudToken) return;
   if (!cloudGistId && !allowCreate) return;  // only loadFromCloud(), after asking, may create a gist
+  if (Date.now() < pushBlockedUntil) { debouncePush(); return false; }  // retried once the limit resets
+  lastPushAt = Date.now();
   setChip('syncing', '↻ 同步中…');
   // Each push replaces the whole file, so first take in any newer coins / 消耗 start-stop
   // from another device — otherwise e.g. this device's spend heartbeat would overwrite a
@@ -4822,6 +4824,13 @@ async function pushToCloud(allowCreate = false) {
     } else {
       res = await fetch('https://api.github.com/gists', { method: 'POST', headers, body });
     }
+    if ((res.status === 403 || res.status === 429) && res.headers.get('x-ratelimit-remaining') === '0') {
+      const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000 || Date.now() + 10 * 60000;
+      pushBlockedUntil = reset + 5000;
+      debouncePush();
+      const t = new Date(reset);
+      throw new Error(`GitHub 限流，${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')} 后自动重传`);
+    }
     if (!res.ok) throw new Error(res.status);
     const gist = await res.json();
     if (!cloudGistId) {
@@ -4846,10 +4855,17 @@ async function pushToCloud(allowCreate = false) {
   }
 }
 
+// GitHub allows 100 gist writes an hour for the whole account (all devices, the iPhone app and
+// the Mac guard together; 2026-12-09 it ran out and every upload failed with 403). Routine saves
+// (a coin ticking down, a timer's progress) are therefore batched to one push per PUSH_MIN_GAP_MS;
+// deliberate actions (start/stop 消耗, check-ins, 当前状态, completing a task) call pushToCloud() directly.
+const PUSH_MIN_GAP_MS = 3 * 60000;
+let lastPushAt = 0;
+let pushBlockedUntil = 0;  // rate limit hit: no writes until GitHub's reset time
 function debouncePush() {
   if (!cloudReady) return;  // an initial cloud pull is still in flight — don't push over it
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(pushToCloud, 3000);
+  syncTimer = setTimeout(pushToCloud, Math.max(3000, lastPushAt + PUSH_MIN_GAP_MS - Date.now(), pushBlockedUntil - Date.now()));
 }
 
 let lastCmdTs = 0;

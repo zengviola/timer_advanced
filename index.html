@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v237</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v238</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1051,6 +1051,20 @@ let removedInboxIds = {};
 // (_mtime newer) still wins, so restoring a task with the same id works.
 let deletedTaskIds = {};
 let _lastLiveIds   = null;
+// When the current task was last changed by hand (complete/skip/cut-in/pick…). The newest hand
+// change wins across devices: tasksTs alone let a device whose minute tick merely reshuffled
+// the queue (e.g. a 18点 time slot) push its older current task over one just picked elsewhere.
+let curTs      = +localStorage.getItem('tt_curTs') || 0;
+let lastCurId  = undefined;  // cur id at the last save(); a change there that isn't automatic stamps curTs
+let curAuto    = 0;          // >0 while an automatic path (minute tick, cloud apply) may move cur
+function markCurAuto() { lastCurId = cur ? cur.id : null; }
+// Put the task with this id at the front of `list` (in place). Returns whether it was found.
+function frontById(list, id) {
+  const i = list.findIndex(t => t.id === id);
+  if (i < 0) return false;
+  if (i > 0) list.unshift(list.splice(i, 1)[0]);
+  return true;
+}
 let tasksTs       = 0;   // ms timestamp of last local change to tasks/bigTasks/dailyDefs/shelvedTasks/heldTasks; guards against a stale cloud pull clobbering a fresher local queue
 let queueStampReady = !localStorage.getItem('tt_cloud_token');  // see saveLocal(): true once the first cloud pull settles
 let _lastQueueSnap = null; // internal: snapshot used by save() to detect whether queue state actually changed
@@ -1322,6 +1336,7 @@ function adoptCloudLoc(d) {
   reconcileLocVisibility();
   if (!cur) loadNext(); else renderQ();
   renderContext();
+  markCurAuto();
   return true;
 }
 
@@ -3841,6 +3856,9 @@ function save() {
   // just because nothing happened to call dailyRollover() first. dailyRollover() calls save()
   // itself once lastDay is current, so this only ever recurses one level deep.
   if (todayStr() !== lastDay) { dailyRollover(); return; }
+  const cid = cur ? cur.id : null;
+  if (lastCurId === undefined || curAuto > 0) lastCurId = cid;
+  else if (cid !== lastCurId) { lastCurId = cid; curTs = Date.now(); localStorage.setItem('tt_curTs', curTs); }
   saveLocal();
   syncCookUnlock(); syncBrushUnlock();  // catches every way a task stops or changes, not just the 开始/暂停 button
   debouncePush();
@@ -4012,14 +4030,17 @@ function syncDailyInstancesFromDefs() {
 
 // ── Daily Reset Check (every minute) ──
 setInterval(() => {
-  if (todayStr() !== lastDay) dailyRollover();
-  checkDailyTasks();
-  checkDayHeld();
-  syncBrushUnlock();  // grants the 5 min when a 刷牙 task becomes current
-  if (reconcileTimeVisibility()) {
-    if (!cur) loadNext(); else renderQ();
-    save();
-  }
+  curAuto++;  // anything this moves is automatic, not a hand pick: must not outrank one made elsewhere
+  try {
+    if (todayStr() !== lastDay) dailyRollover();
+    checkDailyTasks();
+    checkDayHeld();
+    syncBrushUnlock();  // grants the 5 min when a 刷牙 task becomes current
+    if (reconcileTimeVisibility()) {
+      if (!cur) loadNext(); else renderQ();
+      save();
+    }
+  } finally { curAuto--; }
 }, 60 * 1000);
 setInterval(updateStats, 30 * 1000);
 
@@ -4411,7 +4432,7 @@ function getCloudPayload() {
     completedToday, completedTodayDate: lastDay,
     coins, coinsToday, coinsTodayDate: lastDay, coinsTs,
     skippedTasks, shelvedTasks, inboxItems, inboxTs, removedInboxIds, deletedTaskIds, tasksTs,
-    heldTasks, timeHeldTasks, locState, locStateTs, smallCount, spendDifficulty,
+    heldTasks, timeHeldTasks, locState, locStateTs, curTs, smallCount, spendDifficulty,
     dayHeldTasks,  // not read back by any device — only so the Mac mini's 区间导出 sees these tasks' counts too
     left, total, curId: cur ? cur.id : -1,
     spendingCoins, spendTs: Date.now(),
@@ -4559,6 +4580,7 @@ function applyCloudPayload(raw) {
     // silently clobber a fresher local queue (e.g. resurrect tasks that were already
     // restored from 已搁置, or re-shelve tasks that are live in the current queue).
     mergeDeletedTaskIds(d.deletedTaskIds);
+    const localCurId = cur ? cur.id : null;
     const localQueueEmpty = tasks.length === 0 && bigTasks.length === 0 && dailyDefs.length === 0 && shelvedTasks.length === 0;
     const remoteNewer = (d.tasksTs || 0) > tasksTs;
     // Every one of these arrays is merged by task id via mergeTaskQueue(), not wholesale-
@@ -4642,8 +4664,15 @@ function applyCloudPayload(raw) {
     reconcileLocVisibility();
     reconcileTimeVisibility();
     renderContext();
+    // Whichever device changed the current task by hand most recently decides it.
+    if ((d.curTs || 0) > curTs && d.curId != null) {
+      if (frontById(tasks, d.curId)) { curTs = d.curTs; localStorage.setItem('tt_curTs', curTs); }
+    } else if (localCurId != null && frontById(tasks, localCurId) && d.curId !== localCurId) {
+      _savedCurId = null;  // ours stays; don't take the other task's remaining time
+    }
     if (tasks.length > 0) loadNext();
     else { renderAll(); updateStats(); }
+    markCurAuto();  // adopting the cloud's pick isn't a new hand change here
   } catch(e) { console.error('Cloud apply failed', e); }
 }
 
@@ -4862,6 +4891,7 @@ async function pushToCloud(allowCreate = false) {
   let cloudLoc   = null;  // cloud's 当前状态, when switched more recently than ours
   let cloudCook  = null;  // cloud's 炒菜准备 unlock, when another device changed it more recently
   let cloudBrush = null;  // same for 刷牙
+  let cloudCur   = null;  // cloud's current task, when it was picked by hand more recently than ours
   if (cloudGistId) {
     try {
       const latest = await gistGet(`https://api.github.com/gists/${cloudGistId}`);
@@ -4879,6 +4909,7 @@ async function pushToCloud(allowCreate = false) {
         }
         if ((d.cookTs || 0) > cookTs) cloudCook = d;
         if ((d.brushTs || 0) > brushTs) cloudBrush = d;
+        if ((d.curTs || 0) > curTs && d.curId != null && d.curId !== (cur ? cur.id : null)) cloudCur = d;
         // applyCloudCoins() merges deltas and is a no-op when nothing's actually new, so it's
         // safe (and necessary, to keep coinsBase current) to always call it here rather than
         // gate on a cross-device timestamp comparison.
@@ -4914,6 +4945,11 @@ async function pushToCloud(allowCreate = false) {
     if (cloudQueue.tasksTs !== undefined) payload.tasksTs = cloudQueue.tasksTs;
   }
   if (cloudLoc) { payload.locState = cloudLoc.locState; payload.locStateTs = cloudLoc.locStateTs; }  // never push an older switch over a newer one
+  // Current task: the newest hand pick wins, whichever side's queue order won above.
+  if (cloudCur && Array.isArray(payload.tasks) && frontById(payload.tasks, cloudCur.curId)) {
+    payload.curId = cloudCur.curId; payload.curTs = cloudCur.curTs;
+    payload.left = cloudCur.left; payload.total = cloudCur.total; payload.overSecs = cloudCur.overSecs;
+  } else if (cur && Array.isArray(payload.tasks)) frontById(payload.tasks, cur.id);
   payload.deletedTaskIds = deletedTaskIds;
   for (const key of ['tasks', 'bigTasks', 'dailyDefs', 'shelvedTasks', 'heldTasks', 'timeHeldTasks'])
     if (Array.isArray(payload[key])) payload[key] = dropDeleted(payload[key]);
@@ -5038,10 +5074,13 @@ async function pollCloud() {
         || (d.coinsToday !== undefined && (d.coinsTodayDate || d.savedDate) === todayStr() && d.coinsToday !== coinsTodayBase);
       const spendNewer = (d.spendStateTs || 0) > spendStateTs;
       const locNewer = d.locState !== undefined && (d.locStateTs || 0) > locStateTs;
+      // Current task picked by hand on another device after ours: follow it, even mid-countdown.
+      const curNewer = (d.curTs || 0) > curTs && d.curId != null && d.curId !== (cur ? cur.id : null);
+      if (curNewer && running) { clearInterval(ticker); running = false; overSecs = 0; }
       // Merges immediately (idempotent — a no-op if already up to date); also tells us
       // below whether a render/save is needed purely for the inbox, independent of tasksTs.
       const inboxChanged = mergeCloudInbox(d);
-      if (!running && ((d.tasksTs || 0) > tasksTs || coinsChanged || spendNewer || locNewer)) {
+      if (!running && ((d.tasksTs || 0) > tasksTs || coinsChanged || spendNewer || locNewer || curNewer)) {
         applyCloudPayload(dataRaw);
         updateStats(); save();
         setChip('ok', '☁ 已同步');

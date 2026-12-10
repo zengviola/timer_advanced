@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v236</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v237</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -807,9 +807,9 @@
         onkeydown="if(event.key==='Escape')closeModal()">
     </div>
     <div class="fg">
-      <label class="fl">自动解锁手机</label>
+      <label class="fl">自动解锁</label>
       <div style="display:flex;align-items:center;gap:10px">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="modalUnlockOn" onchange="document.getElementById('modalUnlockMin').disabled=!this.checked"> 成为当前任务时解锁</label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="modalUnlockOn" onchange="document.getElementById('modalUnlockMin').disabled=!this.checked"> 当前任务时解锁手机 + Steam</label>
         <span style="color:var(--muted);font-size:0.85rem">最长</span>
         <input type="number" id="modalUnlockMin" min="1" max="600" style="width:70px">
         <span style="color:var(--muted);font-size:0.85rem">分钟</span>

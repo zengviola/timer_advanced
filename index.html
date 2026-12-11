@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v238</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v239</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1352,11 +1352,11 @@ function toggleContext() {
   if (cloudReady) pushToCloud();  // other devices adopt it by locStateTs; don't wait for the debounce
 }
 
-// ── 定时提示切换当前状态: 9:00 (周一三四五) 问是否切到公司, 16:00 问是否切到家 · 下班后.
+// ── 定时提示切换当前状态: 9:00 (周一三四五) 问是否切到家 · 上班中, 16:00 问是否切到家 · 下班后.
 // Each prompt fires once per day. Answering either way stamps locStateTs, so once the push
 // reaches the other devices they see a switch made after the prompt time and stay quiet.
 const LOC_PROMPTS = [
-  { key: 'am', hour: 9,  until: 12, days: [1,3,4,5], target: 'work',       icon: '🏢', title: '切换到上班？' },
+  { key: 'am', hour: 9,  until: 12, days: [1,3,4,5], target: 'home_before',       icon: '🏢', title: '切换到上班？' },
   { key: 'pm', hour: 16, until: 20, days: null,      target: 'home_after', icon: '🏠', title: '切换到在家？' },
 ];
 let locPromptOpen = null;

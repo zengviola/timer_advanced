@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v239</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v240</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -3616,7 +3616,32 @@ function renderSpendDifficultyToggle() {
     b.className = 'type-btn' + (b.dataset.diff === spendDifficulty ? ' on on-once' : '');
   });
 }
+// 消耗难度 follows the clock: 9:00–11:30 and 13:00–16:00 are 高 3:1, everything else 中 2:1.
+// Picking one by hand holds until the next of those boundaries.
+const SPEND_SCHEDULE = [ [9*60, 11*60+30, 'high'], [13*60, 16*60, 'high'] ];
+function spendScheduleNow(now = new Date()) {
+  const m = now.getHours() * 60 + now.getMinutes();
+  let slot = 0, diff = 'mid';
+  SPEND_SCHEDULE.forEach(([a, b, d], i) => {
+    if (m >= a) slot = i * 2 + 1;
+    if (m >= b) slot = i * 2 + 2;
+    if (m >= a && m < b) diff = d;
+  });
+  return { diff, key: todayStr() + '#' + slot };
+}
+function applySpendSchedule() {
+  const { diff, key } = spendScheduleNow();
+  if (localStorage.getItem('tt_spendManualSlot') === key) return;  // picked by hand in this slot
+  if (spendDifficulty === diff) return;
+  spendDifficulty = diff;
+  renderSpendDifficultyToggle();
+  updateStats();
+  save();
+}
+setInterval(applySpendSchedule, 30 * 1000);
+setTimeout(applySpendSchedule, 5000);
 function setSpendDifficulty(d) {
+  localStorage.setItem('tt_spendManualSlot', spendScheduleNow().key);
   spendDifficulty = d;
   renderSpendDifficultyToggle();
   updateStats();

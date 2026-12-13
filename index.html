@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v241</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v242</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -2855,11 +2855,19 @@ function showSpendSummary() {
   document.getElementById('spendSummaryModal').style.display = 'flex';
 }
 
+// 开始消耗 pauses the task that's counting down — here, and on every other device once the
+// new session syncs in — so play time doesn't count as task time.
+function pauseForSpend() {
+  if (!running || !cur) return;
+  startPause();
+  setChip('ok', '⏸ 开始消耗，已暂停当前任务');
+}
 function startSpendCoins() {
   if (spendingCoins) return;
   stopAfterSync = 0;
   if (coins < COIN_PLAY_MIN && !isFreeTime()) { alert('金币不足，不可以启动游戏！！！'); return false; }
   ensureAudioCtx();  // unlock audio now, on this user gesture, so the later un-gestured alarm can actually play
+  pauseForSpend();
   spendingCoins   = true;
   spendStartAt    = Date.now();
   spendDeducted   = 0;
@@ -4757,6 +4765,7 @@ function applyCloudSpend(d, tookCoins) {
     spendStateTs = d.spendStateTs;
     clearInterval(spendInterval); spendInterval = null;
     if (d.spendingCoins && d.spendStartAt) {
+      if (d.spendStartAt !== spendStartAt) pauseForSpend();  // a session newly started elsewhere
       spendingCoins   = true;
       spendStartAt    = d.spendStartAt;
       spendDeducted   = d.spendDeducted || 0;

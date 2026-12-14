@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v243</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v244</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1297,9 +1297,30 @@ function reconcileLocVisibility() {
   // screen. Clear it here so every caller — not just the explicit location-toggle button —
   // picks up a location-appropriate current task.
   if (cur && !tagsVisible(cur.tags, locState)) {
+    settleHiddenCur();
     clearInterval(ticker); running = false; overSecs = 0; timerStartedAt = null;
     cur = null;
   }
+}
+
+// A switch (当前状态 or the 出现的时间 boundary) that hides the running current task used to
+// just drop it, throwing away the time already worked on it — coins are only paid on 完成, and
+// the task's progress lives only in left/overSecs. Pay that time out first, at the same rate
+// 完成 would. Only the device actually ticking it does this (the other devices follow the
+// switch via cloud and would otherwise pay the same minutes a second time).
+function settleHiddenCur() {
+  if (!cur || !running) return 0;
+  try { tick(); } catch(_) {}  // bring left/overSecs up to now (a backgrounded page ticks late)
+  const elapsedSecs = (total - left) + overSecs;
+  let earned = elapsedSecs >= 60 ? Math.round(elapsedSecs / 60) : 0;
+  if (earned > 0 && isFreeTime() && !spendingCoins) earned *= 2;
+  if (earned <= 0) return 0;
+  coins += earned; coinsToday += earned; coinsTs = Date.now();
+  if (spendingCoins) spendEarned += earned;
+  try { recordCoinChange(); } catch(_) {}
+  try { setChip('ok', `🪙 +${earned}：「${cur.name}」已做的时间已结算`); } catch(_) {}
+  try { updateStats(); } catch(_) {}
+  return earned;
 }
 
 // Same idea as reconcileLocVisibility(), but for the N点以后 boundary instead of location —
@@ -1321,6 +1342,7 @@ function reconcileTimeVisibility() {
   });
   timeHeldTasks = stillHeld;
   if (cur && !timeSlotVisible(cur.timeSlot)) {
+    settleHiddenCur();
     clearInterval(ticker); running = false; overSecs = 0; timerStartedAt = null;
     cur = null;
     changed = true;

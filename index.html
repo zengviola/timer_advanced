@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v244</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v245</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -806,7 +806,9 @@
       <input type="number" id="modalTrigN" min="1" max="999"
         onkeydown="if(event.key==='Escape')closeModal()">
     </div>
-    <div class="fg">
+    <!-- 自动解锁: hidden for now (2026-12-15), kept for later. The fields are still filled and read
+         on save, so hidden they just keep each task's current setting. Remove display:none to bring it back. -->
+    <div class="fg" id="modalUnlockRow" style="display:none">
       <label class="fl">自动解锁</label>
       <div style="display:flex;align-items:center;gap:10px">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="modalUnlockOn" onchange="document.getElementById('modalUnlockMin').disabled=!this.checked"> 当前任务时解锁手机 + Steam</label>

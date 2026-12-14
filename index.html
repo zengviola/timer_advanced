@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v242</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v243</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1844,6 +1844,19 @@ function syncBrushUnlock() {
   brushFreeUntil = until;
   brushTs = now;
   if (cloudReady) pushToCloud();  // the phone gates on this; don't wait for the debounce
+}
+
+// Another device granted (or ended) the phone unlock more recently: take its value. The iPhone app
+// reads brushFreeUntil from this page every 5 s, so without this a grant made on the Mac/VM page
+// got overwritten with this page's own 0 and the phone stayed locked. The grant is recorded as
+// covering the current task, so this device doesn't grant or relock it again.
+function adoptCloudBrush(d) {
+  if ((d.brushTs || 0) <= brushTs) return false;
+  brushFreeUntil = d.brushFreeUntil || 0;
+  brushTs = d.brushTs;
+  brushUnlockFor = phoneUnlockMs(cur) > 0 ? String(cur.id) : '';
+  localStorage.setItem('tt_brushUnlockFor', brushUnlockFor);
+  return true;
 }
 
 function syncCookUnlock() {
@@ -4706,6 +4719,7 @@ function applyCloudPayload(raw) {
     if (tasks.length > 0) loadNext();
     else { renderAll(); updateStats(); }
     markCurAuto();  // adopting the cloud's pick isn't a new hand change here
+    adoptCloudBrush(d);
   } catch(e) { console.error('Cloud apply failed', e); }
 }
 
@@ -4942,7 +4956,7 @@ async function pushToCloud(allowCreate = false) {
           adoptCloudLoc(d);
         }
         if ((d.cookTs || 0) > cookTs) cloudCook = d;
-        if ((d.brushTs || 0) > brushTs) cloudBrush = d;
+        if ((d.brushTs || 0) > brushTs) { cloudBrush = d; adoptCloudBrush(d); }
         if ((d.curTs || 0) > curTs && d.curId != null && d.curId !== (cur ? cur.id : null)) cloudCur = d;
         // applyCloudCoins() merges deltas and is a no-op when nothing's actually new, so it's
         // safe (and necessary, to keep coinsBase current) to always call it here rather than
@@ -5132,6 +5146,7 @@ async function pollCloud() {
         updateStats(); save();
         setChip('ok', '☁ 已同步');
       }
+      if (adoptCloudBrush(d)) saveLocal();
     }
     noteDeltaExportAck(gist.files);
     noteAppsInUse(gist.files);  // before cloudFresh lets spendTick charge the minutes since

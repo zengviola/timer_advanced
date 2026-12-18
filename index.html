@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v248</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v249</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -509,6 +509,7 @@
         <button class="type-btn" data-diff="mid"  onclick="setSpendDifficulty('mid')">中 2:1</button>
         <button class="type-btn" data-diff="high" onclick="setSpendDifficulty('high')">高 3:1</button>
       </div>
+      <button class="type-btn" id="btnHoliday" onclick="toggleHoliday()" title="假期：消耗固定 1:1，不按时间自动切换" style="flex:0 0 auto;padding:5px 8px;border-radius:8px">🏖 假期</button>
     </div>
     <div class="steps-row">
       <span class="fl">步数兑换</span>
@@ -1034,6 +1035,13 @@ const TAKEOUT_LOG_MAX = 300;
 let takeoutLog = [];  // [{ts, amount}], newest first — manual 外卖花费 deductions
 let spendDifficulty = 'low';  // 'low' | 'mid' | 'high' — global setting, persists until changed
 const SPEND_RATE = { low: 1, mid: 2, high: 3 };  // coins deducted per elapsed minute while 消耗ing
+// 假期模式: 消耗 is 1:1 only. Synced (holidayTs, newest switch wins). While on, spendDifficulty is
+// kept at 'low' here and the clock schedule leaves it alone; the rate itself also goes through
+// spendRate(), so a page that hasn't been refreshed yet flipping the cloud value can't make this
+// device charge more. (spendRate_: updateStats has a local named spendRate.)
+let holidayMode = false;
+let holidayTs   = 0;
+function spendRate_() { return holidayMode ? 1 : (SPEND_RATE[spendDifficulty] || 1); }
 let _savedLeft    = null;
 let _savedTotal   = null;
 let _savedCurId   = null;
@@ -1396,6 +1404,7 @@ function checkLocPrompt() {
   const now = new Date(), today = todayStr();
   for (const p of LOC_PROMPTS) {
     if (p.days && !p.days.includes(now.getDay())) continue;
+    if (holidayMode && p.key === 'am') continue;  // 假期: no 上班 prompt
     const h = now.getHours();
     if (h < p.hour || h >= p.until) continue;
     const doneKey = 'tt_locPrompt_' + p.key;
@@ -2700,7 +2709,7 @@ function updateStats() {
     freeBadge.textContent = '🎁 免费时间' + ((day === 5 || day === 6) ? ' · 到 24:00' : ' · 到 21:30');
   }
   document.getElementById('statCoins').textContent    = coinsToday;
-  const spendRate = SPEND_RATE[spendDifficulty] || 1;
+  const spendRate = spendRate_();
   document.getElementById('statCoinsSub').textContent = `累计 ${coins} · 可消耗 ${fmtDur(coins / spendRate * 60000)}`;
   document.getElementById('btnStartSpendDur').textContent = coins > 0 ? `(${fmtDur(coins / spendRate * 60000)})` : '';
   const coinsTooLow = coins < COIN_PLAY_MIN;
@@ -3183,7 +3192,7 @@ function stopFromCheckin() {
 // session started before check-in hours (e.g. 14:00, first check-in 22:00) "since the last
 // 继续" was the whole afternoon, and all of it got refunded.
 function checkinRefundAmount() {
-  const rate = SPEND_RATE[spendDifficulty] || 1;
+  const rate = spendRate_();
   return Math.max(0, Math.min(spendGross - spendGrossAtConfirm, CHECKIN_EVERY_MIN * rate));
 }
 
@@ -3218,7 +3227,7 @@ function chargeDueSpend() {
     // Never below 0: the session ends the moment coins run out (spendTick). It used to keep
     // charging into overdraft for 30 minutes of alarms, and a device catching up after sleep
     // could take the balance to -100 (2026-12-09).
-    const rate = SPEND_RATE[spendDifficulty] || 1;
+    const rate = spendRate_();
     // Minute m covers [start + (m-1) min, start + m min); minutes starting in the free window cost nothing.
     // Minutes after the last moment any device was running this session (+ grace) cost nothing
     // either: with every device asleep nobody was using anything.
@@ -3676,8 +3685,31 @@ function setSelTimeSlot(slot) {
 }
 function renderSpendDifficultyToggle() {
   document.querySelectorAll('#spendDifficultyToggle .type-btn').forEach(b => {
-    b.className = 'type-btn' + (b.dataset.diff === spendDifficulty ? ' on on-once' : '');
+    b.className = 'type-btn' + (b.dataset.diff === (holidayMode ? 'low' : spendDifficulty) ? ' on on-once' : '');
+    b.disabled = holidayMode && b.dataset.diff !== 'low';
+    b.style.opacity = b.disabled ? '0.35' : '';
   });
+  const h = document.getElementById('btnHoliday');
+  if (h) h.className = 'type-btn' + (holidayMode ? ' on on-small' : '');
+}
+function toggleHoliday() {
+  holidayMode = !holidayMode;
+  holidayTs = Date.now();
+  if (holidayMode) spendDifficulty = 'low';
+  else localStorage.removeItem('tt_spendManualSlot');  // back to the clock right away
+  renderSpendDifficultyToggle();
+  updateStats();
+  save();
+  if (!holidayMode) applySpendSchedule();
+  if (cloudReady) pushToCloud();
+  setChip('ok', holidayMode ? '🏖 假期模式：消耗 1:1' : '假期模式已关闭');
+}
+function adoptCloudHoliday(d) {
+  if (d.holidayMode === undefined || (d.holidayTs || 0) <= holidayTs) return false;
+  holidayMode = !!d.holidayMode; holidayTs = d.holidayTs;
+  if (holidayMode) spendDifficulty = 'low';
+  renderSpendDifficultyToggle(); updateStats();
+  return true;
 }
 // 消耗难度 follows the clock: on weekdays 9:00–11:30 and 13:00–16:00 are 高 3:1, everything else 中 2:1.
 // Picking one by hand holds until the next of those boundaries.
@@ -3693,6 +3725,7 @@ function spendScheduleNow(now = new Date()) {
   return { diff, key: todayStr() + '#' + slot };
 }
 function applySpendSchedule() {
+  if (holidayMode) return;  // 假期: stays 1:1
   const { diff, key } = spendScheduleNow();
   if (localStorage.getItem('tt_spendManualSlot') === key) return;  // picked by hand in this slot
   if (spendDifficulty === diff) return;
@@ -3704,6 +3737,7 @@ function applySpendSchedule() {
 setInterval(applySpendSchedule, 30 * 1000);
 setTimeout(applySpendSchedule, 5000);
 function setSpendDifficulty(d) {
+  if (holidayMode && d !== 'low') return;
   localStorage.setItem('tt_spendManualSlot', spendScheduleNow().key);
   spendDifficulty = d;
   renderSpendDifficultyToggle();
@@ -3800,6 +3834,7 @@ function saveLocal() {
     localStorage.setItem('tt_spendWarnIdx', spendWarnIdx);
     localStorage.setItem('tt_daySafetyOn', daySafetyOn ? '1' : '0');
     localStorage.setItem('tt_spendDifficulty', spendDifficulty);
+    localStorage.setItem('tt_holiday', JSON.stringify([holidayMode, holidayTs]));
     localStorage.setItem('tt_steps', JSON.stringify({ stepsDate, stepsSeen, stepsCredited, stepsLog }));
     localStorage.setItem('tt_takeout', JSON.stringify(takeoutLog));
     localStorage.setItem('tt_skipped',   JSON.stringify(skippedTasks));
@@ -4042,6 +4077,7 @@ function load() {
     if (tko) takeoutLog = JSON.parse(tko) || [];
     const sd = localStorage.getItem('tt_spendDifficulty');
     if (sd && SPEND_RATE[sd]) spendDifficulty = sd;
+    try { [holidayMode, holidayTs] = JSON.parse(localStorage.getItem('tt_holiday')) || [false, 0]; holidayMode = !!holidayMode; } catch(_) {}
     if (l)  _savedLeft  = parseInt(l);
     if (tot)_savedTotal = parseInt(tot);
     if (ci) _savedCurId = parseInt(ci);
@@ -4529,7 +4565,7 @@ function getCloudPayload() {
     spendConfirmedAt, spendGrossAtConfirm, spendTodayTaken, spendDepletedAt, spendWarnIdx, daySafetyOn,
     stepsDate, stepsSeen, stepsCredited, stepsLog,
     takeoutLog,
-    cookFreeUntil, cookTs, brushFreeUntil, brushTs,
+    cookFreeUntil, cookTs, brushFreeUntil, brushTs, holidayMode, holidayTs,
     savedDate: lastDay  // legacy fallback for the three *TodayDate fields above — same reasoning
   });
 }
@@ -4731,7 +4767,8 @@ function applyCloudPayload(raw) {
     // trigger threshold (smallCount % every === 0); a stale pull rewinding it would stall
     // every big cycle until smallCount climbed back past the same multiple again.
     if (d.smallCount !== undefined) smallCount = Math.max(smallCount, d.smallCount);
-    if (d.spendDifficulty !== undefined && SPEND_RATE[d.spendDifficulty]) {
+    adoptCloudHoliday(d);
+    if (d.spendDifficulty !== undefined && SPEND_RATE[d.spendDifficulty] && !holidayMode) {
       spendDifficulty = d.spendDifficulty;
       renderSpendDifficultyToggle();
     }
@@ -4982,6 +5019,7 @@ async function pushToCloud(allowCreate = false) {
   let cloudLoc   = null;  // cloud's 当前状态, when switched more recently than ours
   let cloudCook  = null;  // cloud's 炒菜准备 unlock, when another device changed it more recently
   let cloudBrush = null;  // same for 刷牙
+  let cloudHoliday = null;  // same for 假期模式
   let cloudCur   = null;  // cloud's current task, when it was picked by hand more recently than ours
   if (cloudGistId) {
     try {
@@ -5000,6 +5038,7 @@ async function pushToCloud(allowCreate = false) {
         }
         if ((d.cookTs || 0) > cookTs) cloudCook = d;
         if ((d.brushTs || 0) > brushTs) { cloudBrush = d; adoptCloudBrush(d); }
+        if ((d.holidayTs || 0) > holidayTs) { cloudHoliday = d; adoptCloudHoliday(d); }
         if ((d.curTs || 0) > curTs && d.curId != null && d.curId !== (cur ? cur.id : null)) cloudCur = d;
         // applyCloudCoins() merges deltas and is a no-op when nothing's actually new, so it's
         // safe (and necessary, to keep coinsBase current) to always call it here rather than
@@ -5024,6 +5063,7 @@ async function pushToCloud(allowCreate = false) {
   const payload = JSON.parse(getCloudPayload());
   if (cloudCook) { payload.cookFreeUntil = cloudCook.cookFreeUntil; payload.cookTs = cloudCook.cookTs; }
   if (cloudBrush) { payload.brushFreeUntil = cloudBrush.brushFreeUntil; payload.brushTs = cloudBrush.brushTs; }
+  if (cloudHoliday) { payload.holidayMode = cloudHoliday.holidayMode; payload.holidayTs = cloudHoliday.holidayTs; payload.spendDifficulty = holidayMode ? 'low' : payload.spendDifficulty; }
   if (cloudQueue) {
     // Every list field merges per-task id instead of taking the cloud's copy wholesale —
     // otherwise this device's own just-made edit (e.g. a completion count bump, or a task
@@ -5190,6 +5230,7 @@ async function pollCloud() {
         setChip('ok', '☁ 已同步');
       }
       if (adoptCloudBrush(d)) saveLocal();
+      if (adoptCloudHoliday(d)) saveLocal();
     }
     noteDeltaExportAck(gist.files);
     noteAppsInUse(gist.files);  // before cloudFresh lets spendTick charge the minutes since

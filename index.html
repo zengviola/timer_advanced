@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v246</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v247</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -563,6 +563,7 @@
       </div>
       <div class="ctrl">
         <button class="btn btn-muted" id="btnSkip">跳过</button>
+        <button class="btn" id="btnDelete" onclick="deleteCurTask()" style="background:var(--surf2);color:var(--danger);border:1px solid var(--danger)">删除</button>
         <button class="btn" id="btnSkipToday" style="display:none;background:var(--warn);color:#fff">今日跳过</button>
         <button class="btn" id="btnShelve" style="display:none;background:var(--surf3);color:var(--muted)">搁置</button>
         <button class="btn" id="btnSpend" style="display:none;background:var(--surf2);color:var(--warn);border:1px solid var(--warn)">改为消耗</button>
@@ -2477,6 +2478,17 @@ function skipTask() {
   const t = tasks.shift();
   tasks.push(t);
   loadNext(true); save();
+}
+
+// 删除 on the current task: gone for good (no coins). A daily instance only goes for today —
+// its definition stays. Other devices drop it too: the live-id diff in save() writes a tombstone.
+function deleteCurTask() {
+  if (!cur) return;
+  if (!confirm(`删除「${cur.name}」？`)) return;
+  clearInterval(ticker); running = false; timerStartedAt = null; overSecs = 0;
+  tasks.shift();
+  cur = null;
+  loadNext(); save();
 }
 
 function shelveTask() {

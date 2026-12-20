@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v249</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v250</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -967,6 +967,13 @@ let spendDeducted = 0;
 let spendStartCoins = 0;  // coins balance at the moment the current spend session began
 let spendGross    = 0;   // coins actually taken by the spend timer itself this session (ignores earnings)
 let spendEarned   = 0;   // coins earned by completing tasks while this spend session is active
+// Two devices that both run a session can each charge the same minutes before either sees the
+// other's upload; coins merge as deltas, so both charges stuck (2026-12-21: 100 → 11 → -78, the
+// same 89 minutes twice). spendTrack counts the minute charges of the latest session (kept after
+// it stops); spendSync is how much of that the cloud's coins already include. On merge, charges
+// both sides made past spendSync are the same minutes, and one copy is given back.
+let spendTrack = { start: 0, gross: 0 };
+let spendSync  = { start: 0, gross: 0 };
 let spendAlarmFired = false;  // the coin alarm has already fired for this spend session (don't repeat it every tick)
 let spendDepletedAt = 0;      // ms timestamp coins first hit <=0 this session; 0 = not currently in overdraft
 let spendWarnIdx    = 0;      // how many of SPEND_DEPLETION_WARN_MINS have already re-fired since spendDepletedAt
@@ -3228,6 +3235,7 @@ function chargeDueSpend() {
     // charging into overdraft for 30 minutes of alarms, and a device catching up after sleep
     // could take the balance to -100 (2026-12-09).
     const rate = spendRate_();
+    if (spendTrack.start !== spendStartAt) spendTrack = { start: spendStartAt, gross: 0 };
     // Minute m covers [start + (m-1) min, start + m min); minutes starting in the free window cost nothing.
     // Minutes after the last moment any device was running this session (+ grace) cost nothing
     // either: with every device asleep nobody was using anything.
@@ -3239,6 +3247,7 @@ function chargeDueSpend() {
       spendTodayTaken += Math.min(take, coinsToday);
       coinsToday = Math.max(0, coinsToday - take);
       spendGross += take;
+      spendTrack.gross += take;
     }
     spendDeducted = elapsedMin;
     coinsTs = Date.now();
@@ -3830,6 +3839,7 @@ function saveLocal() {
     localStorage.setItem('tt_spendStateTs', spendStateTs);
     localStorage.setItem('tt_spendCheckin', JSON.stringify([spendConfirmedAt, spendGrossAtConfirm, spendTodayTaken]));
     localStorage.setItem('tt_spendAliveAt', spendAliveAt);
+    localStorage.setItem('tt_spendTrack', JSON.stringify([spendTrack.start, spendTrack.gross, spendSync.start, spendSync.gross]));
     localStorage.setItem('tt_spendDepletedAt', spendDepletedAt);
     localStorage.setItem('tt_spendWarnIdx', spendWarnIdx);
     localStorage.setItem('tt_daySafetyOn', daySafetyOn ? '1' : '0');
@@ -4030,6 +4040,10 @@ function load() {
     coinsBase = cb !== null ? (parseInt(cb) || 0) : coins;
     const cbtd = localStorage.getItem('tt_coinsTodayBase');
     coinsTodayBase = (cbtd !== null && cotd === todayStr()) ? (parseInt(cbtd) || 0) : coinsToday;
+    try {
+      const [a, b, c, e] = JSON.parse(localStorage.getItem('tt_spendTrack') || '[0,0,0,0]');
+      spendTrack = { start: a || 0, gross: b || 0 }; spendSync = { start: c || 0, gross: e || 0 };
+    } catch(_) {}
     const sp  = localStorage.getItem('tt_spending');
     const spa = localStorage.getItem('tt_spendStartAt');
     const spc = localStorage.getItem('tt_spendStartCoins');
@@ -4566,6 +4580,7 @@ function getCloudPayload() {
     stepsDate, stepsSeen, stepsCredited, stepsLog,
     takeoutLog,
     cookFreeUntil, cookTs, brushFreeUntil, brushTs, holidayMode, holidayTs,
+    spendTrackStart: spendTrack.start, spendTrackGross: spendTrack.gross,
     savedDate: lastDay  // legacy fallback for the three *TodayDate fields above — same reasoning
   });
 }
@@ -4840,6 +4855,16 @@ function applyCloudCoins(d) {
     coins += d.coins - coinsBase;
     coinsBase = d.coins;
     took = true;
+  }
+  // Minutes of the same session charged both here and elsewhere since the last sync: refund one copy.
+  const rs = d.spendTrackStart || 0, rg = d.spendTrackGross || 0;
+  if (rs) {
+    const dup = rs === spendTrack.start && rs === spendSync.start
+      ? Math.max(0, Math.min(spendTrack.gross, rg) - spendSync.gross) : 0;
+    if (dup > 0) { coins += dup; took = true; }
+    if (rs === spendTrack.start) spendTrack.gross = Math.max(spendTrack.gross, rg);
+    else if (rs > spendTrack.start) spendTrack = { start: rs, gross: rg };
+    spendSync = { start: rs, gross: rg };
   }
   if (d.coinsToday !== undefined && (d.coinsTodayDate || d.savedDate) === todayStr() && d.coinsToday !== coinsTodayBase) {
     coinsToday += d.coinsToday - coinsTodayBase;
@@ -5122,6 +5147,7 @@ async function pushToCloud(allowCreate = false) {
     // merge applies only what changes from here, instead of re-adding this push's own delta.
     coinsBase = payload.coins;
     coinsTodayBase = payload.coinsToday;
+    spendSync = { start: payload.spendTrackStart, gross: payload.spendTrackGross };
     try {
       localStorage.setItem('tt_coinsBase', coinsBase);
       localStorage.setItem('tt_coinsTodayBase', coinsTodayBase);

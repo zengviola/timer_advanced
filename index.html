@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v252</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v253</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1871,8 +1871,13 @@ function closeBrushReminder() {
   document.getElementById('brushModal').style.display = 'none';
 }
 
-function startPause() {
+// atMs: when the pause really happened (開始消耗 on another device), if earlier than now.
+function startPause(atMs) {
   if (!cur) return;
+  // Count the time up to the pause first: a page in the background ticks late or not at all, and
+  // pausing straight away dropped everything since its last tick (2026-12-21: a task in overtime
+  // from 17:30, paused by 开始消耗 at 18:00 on another device, paid 5 coins, not 35).
+  if (running) { try { tick(atMs); } catch(_) {} }
   // Starting/resuming a TASK is how coins get earned back — unlike 开始消耗 (the actual
   // 游戏/entertainment gate this restriction exists for), it must never be blocked by being
   // low on coins, or a balance under COIN_PLAY_MIN becomes a permanent soft-lock.
@@ -1931,9 +1936,10 @@ function syncCookUnlock() {
   if (cloudReady) pushToCloud();  // guards gate on this; don't wait for the debounce
 }
 
-function tick() {
+function tick(nowMs) {
   if (!timerStartedAt || !running) return;
-  const elapsed = Math.floor((Date.now() - timerStartedAt) / 1000);
+  const at = typeof nowMs === 'number' ? Math.max(timerStartedAt, Math.min(Date.now(), nowMs)) : Date.now();
+  const elapsed = Math.floor((at - timerStartedAt) / 1000);
   const newLeft  = leftAtResume - elapsed;
 
   if (newLeft > 0) {
@@ -2946,9 +2952,9 @@ function showSpendSummary() {
 
 // 开始消耗 pauses the task that's counting down — here, and on every other device once the
 // new session syncs in — so play time doesn't count as task time.
-function pauseForSpend() {
+function pauseForSpend(atMs) {
   if (!running || !cur) return;
-  startPause();
+  startPause(atMs);
   setChip('ok', '⏸ 开始消耗，已暂停当前任务');
 }
 function startSpendCoins() {
@@ -4913,7 +4919,7 @@ function applyCloudSpend(d, tookCoins) {
     if (spendStartAt && spendStartAt !== d.spendStartAt) noteSpendEnded(spendStartAt);
     clearInterval(spendInterval); spendInterval = null;
     if (d.spendingCoins && d.spendStartAt) {
-      if (d.spendStartAt !== spendStartAt) pauseForSpend();  // a session newly started elsewhere
+      if (d.spendStartAt !== spendStartAt) pauseForSpend(d.spendStartAt);  // a session newly started elsewhere
       spendingCoins   = true;
       spendStartAt    = d.spendStartAt;
       spendDeducted   = d.spendDeducted || 0;

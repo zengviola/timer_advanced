@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v250</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v251</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1020,6 +1020,11 @@ function phoneUnlockMs(t) {
 let brushFreeUntil = 0;
 let brushUnlockFor = localStorage.getItem('tt_brushUnlockFor') || '';  // task id the 5 min were granted for
 let brushTs        = 0;   // like cookTs
+// Task id the running grant (brushFreeUntil) was made for. A grant still running from the previous
+// task used to count as this task's own: 2026-12-21 记1's 60 min (to 12:47) covered 吹头发 picked at
+// 12:35, so 吹头发 got no 30 min of its own and the phone locked at 12:47.
+let brushGrantFor  = localStorage.getItem('tt_brushGrantFor') || '';
+function setBrushGrantFor(id) { brushGrantFor = id; localStorage.setItem('tt_brushGrantFor', id); }
 // 20:00–21:30 (device local time) is free: 消耗 can start at any balance and charges nothing.
 // On Fri/Sat nights the window runs from 20:00 all the way to midnight instead.
 const FREE_WINDOW = [20 * 60, 21 * 60 + 30];
@@ -1885,9 +1890,10 @@ function syncBrushUnlock() {
   localStorage.setItem('tt_brushUnlockFor', key);
   let until;
   if (!isBrush) until = 0;                          // moved on: relock now
-  else if (brushFreeUntil > now) return;            // another device already granted this one
+  else if (brushFreeUntil > now && brushGrantFor === key) return;  // another device already granted this one
   else until = now + unlockMs;
   if (until === brushFreeUntil) return;
+  setBrushGrantFor(isBrush ? key : '');
   brushFreeUntil = until;
   brushTs = now;
   if (cloudReady) pushToCloud();  // the phone gates on this; don't wait for the debounce
@@ -1901,7 +1907,10 @@ function adoptCloudBrush(d) {
   if ((d.brushTs || 0) <= brushTs) return false;
   brushFreeUntil = d.brushFreeUntil || 0;
   brushTs = d.brushTs;
-  brushUnlockFor = phoneUnlockMs(cur) > 0 ? String(cur.id) : '';
+  setBrushGrantFor(d.brushGrantFor != null ? String(d.brushGrantFor) : '');
+  // A running grant made for another task (pages before v251 don't say which) isn't this task's own.
+  const forOther = brushFreeUntil > Date.now() && cur && brushGrantFor !== String(cur.id);
+  brushUnlockFor = phoneUnlockMs(cur) > 0 && !forOther ? String(cur.id) : '';
   localStorage.setItem('tt_brushUnlockFor', brushUnlockFor);
   return true;
 }
@@ -4461,6 +4470,7 @@ function saveModal() {
       const ms = phoneUnlockMs(cur), now = Date.now();
       const until = ms > 0 ? (brushFreeUntil > now ? Math.min(brushFreeUntil, now + ms) : now + ms) : 0;
       brushUnlockFor = String(cur.id); localStorage.setItem('tt_brushUnlockFor', brushUnlockFor);
+      setBrushGrantFor(until ? String(cur.id) : '');
       if (until !== brushFreeUntil) { brushFreeUntil = until; brushTs = now; if (cloudReady) pushToCloud(); }
     }
     // Adjust live countdown if editing current task
@@ -4579,7 +4589,7 @@ function getCloudPayload() {
     spendConfirmedAt, spendGrossAtConfirm, spendTodayTaken, spendDepletedAt, spendWarnIdx, daySafetyOn,
     stepsDate, stepsSeen, stepsCredited, stepsLog,
     takeoutLog,
-    cookFreeUntil, cookTs, brushFreeUntil, brushTs, holidayMode, holidayTs,
+    cookFreeUntil, cookTs, brushFreeUntil, brushTs, brushGrantFor, holidayMode, holidayTs,
     spendTrackStart: spendTrack.start, spendTrackGross: spendTrack.gross,
     savedDate: lastDay  // legacy fallback for the three *TodayDate fields above — same reasoning
   });
@@ -5087,7 +5097,7 @@ async function pushToCloud(allowCreate = false) {
   // The next poll pulls them in once nothing is running.
   const payload = JSON.parse(getCloudPayload());
   if (cloudCook) { payload.cookFreeUntil = cloudCook.cookFreeUntil; payload.cookTs = cloudCook.cookTs; }
-  if (cloudBrush) { payload.brushFreeUntil = cloudBrush.brushFreeUntil; payload.brushTs = cloudBrush.brushTs; }
+  if (cloudBrush) { payload.brushFreeUntil = cloudBrush.brushFreeUntil; payload.brushTs = cloudBrush.brushTs; payload.brushGrantFor = cloudBrush.brushGrantFor; }
   if (cloudHoliday) { payload.holidayMode = cloudHoliday.holidayMode; payload.holidayTs = cloudHoliday.holidayTs; payload.spendDifficulty = holidayMode ? 'low' : payload.spendDifficulty; }
   if (cloudQueue) {
     // Every list field merges per-task id instead of taking the cloud's copy wholesale —

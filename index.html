@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v251</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v252</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -973,6 +973,14 @@ let spendEarned   = 0;   // coins earned by completing tasks while this spend se
 // it stops); spendSync is how much of that the cloud's coins already include. On merge, charges
 // both sides made past spendSync are the same minutes, and one copy is given back.
 let spendTrack = { start: 0, gross: 0 };
+// Start time of the newest 消耗 session known to have ended. A session that old is never taken back
+// from the cloud: 2026-12-21 16:11 a page asleep since the night before woke with 12-20 20:43's
+// session still running, the Mac's 继续 command gave it a fresh spendStateTs, it won over the real
+// state, and the next device charged it from 20:43 on — 151 coins at once.
+let spendEndedStart = parseInt(localStorage.getItem('tt_spendEndedStart')) || 0;
+function noteSpendEnded(start) {
+  if (start && start > spendEndedStart) { spendEndedStart = start; localStorage.setItem('tt_spendEndedStart', start); }
+}
 let spendSync  = { start: 0, gross: 0 };
 let spendAlarmFired = false;  // the coin alarm has already fired for this spend session (don't repeat it every tick)
 let spendDepletedAt = 0;      // ms timestamp coins first hit <=0 this session; 0 = not currently in overdraft
@@ -2909,6 +2917,7 @@ function toggleSpendCoins() {
     if (!spendingCoins) return;  // an unanswered check-in just ended it (with its refund)
     showSpendSummary();
     clearInterval(spendInterval); spendInterval = null;
+    noteSpendEnded(spendStartAt);
     spendingCoins = false; spendStartAt = null; spendDeducted = 0; spendStartCoins = 0;
     spendGross = 0; spendEarned = 0; spendStateTs = Date.now(); spendTodayTaken = 0;
     spendConfirmedAt = 0; spendGrossAtConfirm = 0; spendAliveAt = 0; hideCheckin();
@@ -3217,6 +3226,7 @@ function autoStopSpend() {
   const todayBack = Math.min(refund, spendTodayTaken);
   coins += refund; coinsToday += todayBack; coinsTs = Date.now();
   clearInterval(spendInterval); spendInterval = null;
+  noteSpendEnded(spendStartAt);
   spendingCoins = false; spendStartAt = null; spendDeducted = 0; spendStartCoins = 0;
   spendGross = 0; spendEarned = 0; spendStateTs = Date.now(); spendTodayTaken = 0;
   spendConfirmedAt = 0; spendGrossAtConfirm = 0; spendAliveAt = 0;
@@ -4585,7 +4595,7 @@ function getCloudPayload() {
     dayHeldTasks,  // not read back by any device — only so the Mac mini's 区间导出 sees these tasks' counts too
     left, total, curId: cur ? cur.id : -1,
     spendingCoins, spendTs: Date.now(),
-    spendStateTs, spendStartAt, spendDeducted, spendStartCoins, spendGross, spendEarned, spendAliveAt,
+    spendEndedStart, spendStateTs, spendStartAt, spendDeducted, spendStartCoins, spendGross, spendEarned, spendAliveAt,
     spendConfirmedAt, spendGrossAtConfirm, spendTodayTaken, spendDepletedAt, spendWarnIdx, daySafetyOn,
     stepsDate, stepsSeen, stepsCredited, stepsLog,
     takeoutLog,
@@ -4890,8 +4900,17 @@ function applyCloudCoins(d) {
 // session, spendDeducted follows whichever coin balance we keep, so a minute already
 // charged on the other device isn't charged again here.
 function applyCloudSpend(d, tookCoins) {
+  noteSpendEnded(d.spendEndedStart);
+  if (d.spendingCoins && d.spendStartAt && d.spendStartAt <= spendEndedStart && (d.spendStateTs || 0) > spendStateTs) {
+    // A long-ended session brought back by a stale device: keep ours, and say so newer than it.
+    spendStateTs = d.spendStateTs + 1;
+    save();
+    if (cloudReady) debouncePush();
+    return;
+  }
   if ((d.spendStateTs || 0) > spendStateTs) {
     spendStateTs = d.spendStateTs;
+    if (spendStartAt && spendStartAt !== d.spendStartAt) noteSpendEnded(spendStartAt);
     clearInterval(spendInterval); spendInterval = null;
     if (d.spendingCoins && d.spendStartAt) {
       if (d.spendStartAt !== spendStartAt) pauseForSpend();  // a session newly started elsewhere
@@ -5186,13 +5205,16 @@ function debouncePush() {
 
 let lastCmdTs = 0;
 
-function executeCmd(cmd) {
+function executeCmd(cmd, cloud) {
   if (!cmd || !cmd.ts || cmd.ts <= lastCmdTs) return;
   lastCmdTs = cmd.ts;
   // 还在玩吗 answered on the Mac (金币守卫's dialog writes timer_cmd.json). Judged by the session's
   // own timestamps, not by age, so a device that slept through it still honours it on waking.
   if (cmd.type === 'checkinContinue') {
-    if (spendingCoins && spendStartAt && cmd.ts > spendStartAt && cmd.ts > (spendConfirmedAt || 0)) {
+    // Only for the session the cloud has running: a page waking with a stale session of its own
+    // must not take the answer as its own and outrank the cloud (2026-12-21 16:11).
+    const same = !cloud || (cloud.spendingCoins && cloud.spendStartAt === spendStartAt);
+    if (same && spendingCoins && spendStartAt && cmd.ts > spendStartAt && cmd.ts > (spendConfirmedAt || 0)) {
       spendConfirmedAt = cmd.ts;
       spendGrossAtConfirm = spendGross;
       spendStateTs = Date.now();
@@ -5224,7 +5246,9 @@ async function pollCloud() {
     if (!res.ok) return;
     const gist = await res.json();
     const cmdRaw = gist.files?.['timer_cmd.json']?.content;
-    if (cmdRaw) executeCmd(JSON.parse(cmdRaw));
+    let cmdData = null;
+    try { cmdData = JSON.parse(gist.files?.['timer_data.json']?.content || 'null'); } catch(_) {}
+    if (cmdRaw) executeCmd(JSON.parse(cmdRaw), cmdData);
 
     // The initial pull (loadFromCloud) only ever runs once, at page load/token entry —
     // an already-open tab otherwise never learns about a task another device added or

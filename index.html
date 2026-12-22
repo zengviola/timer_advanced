@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v263</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v264</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1892,6 +1892,9 @@ function loadNext(autoStart = false) {
   // 刷牙/洗脸 start on their own as soon as they come up (not after a page reload, which
   // restores whatever state the task was left in).
   if (cur && !restored && BRUSH_UNLOCK_KEYS.some(k => cur.name.includes(k))) autoStart = true;
+  // While 消耗 is on, nothing starts on its own: 完成/跳过 used to start the next task right away,
+  // so it counted down alongside the play session (2026-12-22, 20:35–21:44). 开始 by hand still works.
+  if (spendingCoins) autoStart = false;
   if (autoStart && cur) {
     running = true;
     recordStart();

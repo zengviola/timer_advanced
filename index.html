@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v264</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v265</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1028,6 +1028,13 @@ function phoneUnlockMs(t) {
   if (t.name.includes(MEAL_UNLOCK_KEY)) return MEAL_UNLOCK_MS;
   return 0;
 }
+// Tasks that also unlock Steam on the Mac (same rule as the guard's spending.py: 自动解锁 > 0,
+// or unset and the name has 吃饭) earn no coins — playing while it runs isn't work.
+function unlocksSteam(t) {
+  if (!t) return false;
+  if (t.unlockMin !== undefined) return t.unlockMin > 0;
+  return t.name.includes(MEAL_UNLOCK_KEY);
+}
 let brushFreeUntil = 0;
 let brushUnlockFor = localStorage.getItem('tt_brushUnlockFor') || '';  // task id the 5 min were granted for
 let brushTs        = 0;   // like cookTs
@@ -1360,6 +1367,7 @@ function settleHiddenCur() {
   const elapsedSecs = (total - left) + overSecs;
   let earned = elapsedSecs >= 60 ? Math.round(elapsedSecs / 60) : 0;
   if (earned > 0 && isFreeTime() && !spendingCoins) earned *= 2;
+  if (unlocksSteam(cur)) earned = 0;
   if (earned <= 0) return 0;
   coins += earned; coinsToday += earned; coinsTs = Date.now();
   if (spendingCoins) spendEarned += earned;
@@ -2383,6 +2391,7 @@ function doComplete() {
   let earned = elapsedSecs > 0 ? Math.max(1, Math.round(elapsedSecs / 60)) : 0;
   // Free-time bonus: doing tasks (not spending coins) during the daily free window earns double.
   if (earned > 0 && isFreeTime() && !spendingCoins) earned *= 2;
+  if (unlocksSteam(t)) earned = 0;  // Steam is open during it: no coins
   coins += earned; coinsToday += earned; coinsTs = Date.now();
   if (spendingCoins) spendEarned += earned;
   completedToday++;

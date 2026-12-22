@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v253</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v254</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1893,7 +1893,21 @@ function startPause(atMs) {
   syncCookUnlock(); syncBrushUnlock();
 }
 
+// Waits until the current task has stayed put for a moment: skipping through several tasks in a
+// row (2026-12-22 09:59: 刷牙 5 min → 0 → 吃饭 60 min → 0 → … → 吹头发 30 min, all within 34 s)
+// sent a burst of different grants, and the iPhone, which samples the page every 5 s, could keep
+// a passing one (the 5 min of 刷牙) instead of the one that stayed.
+const BRUSH_SETTLE_MS = 3000;
+let brushSettleTimer = null, brushSettleKey = null;
 function syncBrushUnlock() {
+  const key = phoneUnlockMs(cur) > 0 ? String(cur.id) : '';
+  if (key === brushUnlockFor) { clearTimeout(brushSettleTimer); brushSettleTimer = null; return; }
+  if (brushSettleTimer && brushSettleKey === key) return;
+  clearTimeout(brushSettleTimer);
+  brushSettleKey = key;
+  brushSettleTimer = setTimeout(() => { brushSettleTimer = null; syncBrushUnlockNow(); }, BRUSH_SETTLE_MS);
+}
+function syncBrushUnlockNow() {
   const now = Date.now();
   const unlockMs = phoneUnlockMs(cur);
   const isBrush = unlockMs > 0;

@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v254</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v255</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -563,12 +563,15 @@
         <button class="btn btn-muted" id="btnReset">重置</button>
       </div>
       <div class="ctrl">
-        <button class="btn btn-muted" id="btnSkip">跳过</button>
         <button class="btn" id="btnDelete" onclick="deleteCurTask()" style="background:var(--surf2);color:var(--danger);border:1px solid var(--danger)">删除</button>
         <button class="btn" id="btnSkipToday" style="display:none;background:var(--warn);color:#fff">今日跳过</button>
         <button class="btn" id="btnShelve" style="display:none;background:var(--surf3);color:var(--muted)">搁置</button>
         <button class="btn" id="btnSpend" style="display:none;background:var(--surf2);color:var(--warn);border:1px solid var(--warn)">改为消耗</button>
         <button class="btn btn-muted" id="btnNextSeg" style="display:none" title="任务名按 / 分段，高亮切换到下一段">▶ 下一项</button>
+      </div>
+      <!-- 跳过 sits alone, well apart from the other buttons, so it isn't hit by mistake -->
+      <div class="ctrl" style="margin-top:22px">
+        <button class="btn btn-muted" id="btnSkip" style="min-width:120px">跳过</button>
       </div>
     </div>
 

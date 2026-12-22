@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v256</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v257</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -542,6 +542,13 @@
   <!-- Timer -->
   <div class="timer-section" id="timerSection">
     <div id="curInfo" class="no-task">暂无任务，在下方添加任务开始</div>
+    <!-- Shown between the task name and its description (moved in by renderCur) -->
+    <div id="auxCtrl" class="ctrl" style="display:none;margin:8px 0 4px">
+      <button class="btn btn-muted" id="btnReset">重置</button>
+      <button class="btn" id="btnSkipToday" style="display:none;background:var(--warn);color:#fff">今日跳过</button>
+      <button class="btn" id="btnShelve" style="display:none;background:var(--surf3);color:var(--muted)">搁置</button>
+      <button class="btn" id="btnSpend" style="display:none;background:var(--surf2);color:var(--warn);border:1px solid var(--warn)">改为消耗</button>
+    </div>
 
     <div id="timerRing" class="timer-ring" style="display:none">
       <svg width="190" height="190" viewBox="0 0 190 190">
@@ -564,13 +571,9 @@
       <div class="ctrl">
         <button class="btn" id="btnSP" style="background:var(--once);color:#fff;min-width:80px">开始</button>
         <button class="btn" id="btnDone" style="background:var(--small);color:#fff">完成 ✓</button>
-        <button class="btn btn-muted" id="btnReset">重置</button>
       </div>
       <div class="ctrl">
         <button class="btn" id="btnDelete" onclick="deleteCurTask()" style="background:var(--surf2);color:var(--danger);border:1px solid var(--danger)">删除</button>
-        <button class="btn" id="btnSkipToday" style="display:none;background:var(--warn);color:#fff">今日跳过</button>
-        <button class="btn" id="btnShelve" style="display:none;background:var(--surf3);color:var(--muted)">搁置</button>
-        <button class="btn" id="btnSpend" style="display:none;background:var(--surf2);color:var(--warn);border:1px solid var(--warn)">改为消耗</button>
         <button class="btn btn-muted" id="btnNextSeg" style="display:none" title="任务名按 / 分段，高亮切换到下一段">▶ 下一项</button>
       </div>
     </div>
@@ -1207,6 +1210,7 @@ let dayHeldTasks  = [];    // tasks held because today isn't their day
 // DOM
 const timerSec  = document.getElementById('timerSection');
 const curInfo   = document.getElementById('curInfo');
+const auxCtrl   = document.getElementById('auxCtrl');  // 重置/今日跳过/搁置/改为消耗, placed above the description
 const ring      = document.getElementById('timerRing');
 const ctrl      = document.getElementById('timerCtrl');
 const hint      = document.getElementById('timerHint');
@@ -3465,6 +3469,9 @@ function renderTimer() {
     </div>
     <div id="aiAdviceBox" style="display:none;font-size:0.82rem;color:var(--muted);margin-top:8px;padding:10px;background:var(--surf2);border-radius:8px;white-space:pre-wrap;text-align:left;"></div>
     ${waterHint}`;
+  // Re-inserted on every render: the innerHTML above detaches it (the buttons keep their listeners).
+  curInfo.querySelector('.cur-name').after(auxCtrl);
+  auxCtrl.style.display = 'flex';
 
   curInfo.style.display = 'block';
   ring.style.display = 'block';

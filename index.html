@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v258</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v259</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1040,7 +1040,11 @@ function setBrushGrantFor(id) { brushGrantFor = id; localStorage.setItem('tt_bru
 // On Fri/Sat nights the window runs from 20:00 all the way to midnight instead.
 const FREE_WINDOW = [20 * 60, 21 * 60 + 30];
 const FREE_WINDOW_WEEKEND_START = 20 * 60;
-function isFreeTime(ms = Date.now()) {
+// 假期: no free time at all (消耗 always costs, no double coins). The 还在玩吗 check-in schedule
+// still follows the clock window (inFreeHours), so turning 假期 on mid-evening doesn't make a
+// check-in that was never asked count as long overdue (2026-12-22: the guard nearly closed Steam).
+function isFreeTime(ms = Date.now()) { return !holidayMode && inFreeHours(ms); }
+function inFreeHours(ms = Date.now()) {
   const d = new Date(ms), m = d.getHours() * 60 + d.getMinutes();
   const day = d.getDay();  // 5 = Friday, 6 = Saturday
   if (day === 5 || day === 6) return m >= FREE_WINDOW_WEEKEND_START;
@@ -2813,7 +2817,7 @@ function updateStats() {
     // Daytime only: the night check-ins always run. On by default, so the button is usually 关闭.
     const daySafetyBtn = document.getElementById('btnDaySafety');
     daySafetyBtn.textContent = daySafetyOn ? '关闭AFK检查' : '开启AFK检查';
-    daySafetyBtn.style.display = isNightCheckinHour(Date.now()) || isFreeTime() ? 'none' : 'inline-block';
+    daySafetyBtn.style.display = isNightCheckinHour(Date.now()) || inFreeHours() ? 'none' : 'inline-block';
   } else {
     detail.style.display = 'none';
   }
@@ -3169,12 +3173,12 @@ function freeEndMinutes(d) {
 // Check-ins run from the end of the evening's free time until 06:00, or any time
 // daySafetyOn is on for this session — never during the free window itself either way.
 function isNightCheckinHour(ms) {
-  if (isFreeTime(ms)) return false;
+  if (inFreeHours(ms)) return false;
   const d = new Date(ms), m = d.getHours() * 60 + d.getMinutes();
   return m >= freeEndMinutes(d) || m < 6 * 60;
 }
 function isCheckinHour(ms) {
-  return isNightCheckinHour(ms) || (daySafetyOn && !isFreeTime(ms));
+  return isNightCheckinHour(ms) || (daySafetyOn && !inFreeHours(ms));
 }
 
 // Button in 消耗's detail row, shown in the daytime: daytime AFK check-ins are on for every
@@ -3214,7 +3218,7 @@ function checkinDue() {
   let base = spendConfirmedAt || spendStartAt;
   if (!isCheckinHour(base)) base = freeEndAt(base);  // started before free time ended: the first 30 min count from its end
   let due = base + CHECKIN_EVERY_MIN * 60000;
-  if (isFreeTime(due)) due = freeEndAt(due) + CHECKIN_EVERY_MIN * 60000;  // free time costs nothing: ask after it
+  if (inFreeHours(due)) due = freeEndAt(due) + CHECKIN_EVERY_MIN * 60000;  // free time costs nothing: ask after it
   return due;
 }
 

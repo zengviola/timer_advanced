@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v265</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v266</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -5148,6 +5148,7 @@ async function pushToCloud(allowCreate = false) {
   // Each push replaces the whole file, so first take in any newer coins / 消耗 start-stop
   // from another device — otherwise e.g. this device's spend heartbeat would overwrite a
   // 停止 made on the other device, and neither would ever see it again.
+  let cloudRaw   = null;  // the cloud's whole payload, read just before pushing
   let cloudQueue = null;  // cloud's queue, when it's newer than ours — must not be overwritten below
   let cloudLoc   = null;  // cloud's 当前状态, when switched more recently than ours
   let cloudCook  = null;  // cloud's 炒菜准备 unlock, when another device changed it more recently
@@ -5163,6 +5164,7 @@ async function pushToCloud(allowCreate = false) {
         const d = JSON.parse(raw);
         noteCloudAlive(d);
         noteAppsInUse(files);
+        cloudRaw = d;
         mergeDeletedTaskIds(d.deletedTaskIds);
         if ((d.tasksTs || 0) > tasksTs) cloudQueue = d;
         if (d.locState !== undefined && (d.locStateTs || 0) > locStateTs) {
@@ -5208,6 +5210,20 @@ async function pushToCloud(allowCreate = false) {
     }
     if (cloudQueue.tasksTs !== undefined) payload.tasksTs = cloudQueue.tasksTs;
   }
+  else if (cloudRaw) {
+    // Our queue is newer, but tasks added on another device (or straight into the gist) that
+    // this device has never held must still survive the push. 2026-12-22: a phone mid-countdown
+    // never pulled the 105 自驾游_无狗 tasks, then pushed its own queue and wiped them all.
+    // Only ids held nowhere here and not tombstoned: moved/completed/deleted tasks stay as they are.
+    const known = new Set();
+    for (const l of [...liveTaskLists(), done]) for (const t of l) if (t && t.id != null) known.add(String(t.id));
+    if (cur) known.add(String(cur.id));
+    for (const key of ['tasks', 'bigTasks', 'dailyDefs', 'shelvedTasks', 'heldTasks', 'timeHeldTasks']) {
+      const extra = (cloudRaw[key] || []).filter(t => t && t.id != null && !known.has(String(t.id)) && !(deletedTaskIds[t.id] > (t._mtime || 0)));
+      if (extra.length) { payload[key] = [...(payload[key] || []), ...extra]; extra.forEach(t => known.add(String(t.id))); }
+    }
+  }
+  if (cloudRaw && cloudRaw.uid > (payload.uid || 0)) { uid = Math.max(uid, cloudRaw.uid); payload.uid = uid; }
   if (cloudLoc) { payload.locState = cloudLoc.locState; payload.locStateTs = cloudLoc.locStateTs; }  // never push an older switch over a newer one
   // Current task: the newest hand pick wins, whichever side's queue order won above.
   if (cloudCur && Array.isArray(payload.tasks) && frontById(payload.tasks, cloudCur.curId)) {

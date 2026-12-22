@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v261</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v262</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -698,6 +698,7 @@
           <button class="type-btn"            data-tag="出去" onclick="toggleSelTag('出去')">🎉 出去</button>
           <button class="type-btn"            data-tag="有人来" onclick="toggleSelTag('有人来')">🙋 有人来</button>
           <button class="type-btn"            data-tag="自驾游" onclick="toggleSelTag('自驾游')">🐕 自驾游</button>
+          <button class="type-btn"            data-tag="自驾游_无狗" onclick="toggleSelTag('自驾游_无狗')">🚗 自驾游_无狗</button>
         </div>
       </div>
     </div>
@@ -784,6 +785,7 @@
         <button class="type-btn" data-tag="出去" onclick="toggleModalTag('出去')">🎉 出去</button>
         <button class="type-btn" data-tag="有人来" onclick="toggleModalTag('有人来')">🙋 有人来</button>
         <button class="type-btn" data-tag="自驾游" onclick="toggleModalTag('自驾游')">🐕 自驾游</button>
+        <button class="type-btn" data-tag="自驾游_无狗" onclick="toggleModalTag('自驾游_无狗')">🚗 自驾游_无狗</button>
       </div>
     </div>
     <div class="fg">
@@ -1115,10 +1117,10 @@ let locState      = 'work'; // 'home_before' | 'work' | 'home_after' — current
 let locStateTs    = 0;
 let heldTasks     = [];    // tasks pulled out of the queue because their tag doesn't match locState
 let timeHeldTasks = [];    // tasks pulled out of the queue because their timeSlot doesn't match the current clock time
-const LOC_ORDER = ['home_before', 'work', 'home_after', 'out', 'guest', 'trip'];
-const LOC_LABEL = { home_before: '家 · 上班中', work: '公司', home_after: '家 · 下班后', out: '出去', guest: '有人来', trip: '🐕 自驾游' };
-const LOC_SUB   = { home_before: '其他任务已隐藏', work: '家庭任务已隐藏', home_after: '其他任务已隐藏', out: '只显示出去任务', guest: '只显示有人来任务', trip: '只显示自驾游任务' };
-const LOC_COLOR = { home_before: 'var(--small)', work: 'var(--once)', home_after: 'var(--small)', out: 'var(--big)', guest: 'var(--once)', trip: 'var(--big)' };
+const LOC_ORDER = ['home_before', 'work', 'home_after', 'out', 'guest', 'trip', 'trip_nodog'];
+const LOC_LABEL = { home_before: '家 · 上班中', work: '公司', home_after: '家 · 下班后', out: '出去', guest: '有人来', trip: '🐕 自驾游', trip_nodog: '🚗 自驾游（不带狗）' };
+const LOC_SUB   = { home_before: '其他任务已隐藏', work: '家庭任务已隐藏', home_after: '其他任务已隐藏', out: '只显示出去任务', guest: '只显示有人来任务', trip: '只显示自驾游任务', trip_nodog: '只显示不带狗自驾游任务（含寄养准备）' };
+const LOC_COLOR = { home_before: 'var(--small)', work: 'var(--once)', home_after: 'var(--small)', out: 'var(--big)', guest: 'var(--once)', trip: 'var(--big)', trip_nodog: 'var(--big)' };
 // Which tag (if any) stays visible in a given location; tasks with any other tag are held aside.
 function tagVisible(tag, state) {
   if (!tag) return true;
@@ -1128,17 +1130,18 @@ function tagVisible(tag, state) {
   if (state === 'out')         return tag === '出去' || tag === '出去玩';  // 出去玩 = old name, before migrateTaskTags() renames it
   if (state === 'guest')       return tag === '有人来';
   if (state === 'trip')        return tag === '自驾游';  // trip prep/checklists: never shown in everyday states
+  if (state === 'trip_nodog')  return tag === '自驾游_无狗';  // same trip without the dog (it goes to boarding)
   return true;
 }
 // A task can carry several tags at once; it's visible if it has none, or if any one of them matches.
 // 出去 / 有人来 / 自驾游 show only tasks tagged for them: untagged (无) tasks are everyday chores
 // that don't belong there.
-const TAGGED_ONLY_STATES = ['out', 'guest', 'trip'];
+const TAGGED_ONLY_STATES = ['out', 'guest', 'trip', 'trip_nodog'];
 function tagsVisible(tags, state) {
   if (!tags || tags.length === 0) return !TAGGED_ONLY_STATES.includes(state);
   return tags.some(tag => tagVisible(tag, state));
 }
-const TAG_ICON = { '家_上班': '🏠', '家_下班': '🏠', '工作': '💼', '出去': '🎉', '有人来': '🙋', '自驾游': '🐕' };  // same as the tag buttons
+const TAG_ICON = { '家_上班': '🏠', '家_下班': '🏠', '工作': '💼', '出去': '🎉', '有人来': '🙋', '自驾游': '🐕', '自驾游_无狗': '🚗' };  // same as the tag buttons
 function tagPills(tags) {
   if (!tags || tags.length === 0) return '';
   return tags.map(t => `<span class="pill" style="background:var(--surf3)">${TAG_ICON[t] || '🏷'} ${esc(t)}</span>`).join('');

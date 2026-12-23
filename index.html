@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v266</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v267</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1406,10 +1406,20 @@ function reconcileTimeVisibility() {
 
 // 当前状态 switched on another device more recently: follow it here too, the same way a switch
 // on this device would (a current task that doesn't belong in the new state is put aside).
+// Switching to 有人来 lays its tasks out by the number they start with (1. 洗澡 → 2. 隐形眼镜 → …),
+// unnumbered ones after, otherwise keeping their order. A task already counting down stays first.
+function sortGuestQueue() {
+  if (locState !== 'guest') return;
+  const num = t => { const m = /^\s*(\d+)\s*[.．、]/.exec(t.name || ''); return m ? +m[1] : Infinity; };
+  tasks = tasks.map((t, i) => [t, i]).sort((a, b) => (num(a[0]) - num(b[0])) || (a[1] - b[1])).map(x => x[0]);
+  if (cur && running) frontById(tasks, cur.id);
+  else if (cur) cur = null;  // loadNext() then picks the new first task
+}
 function adoptCloudLoc(d) {
   if (d.locState === undefined || (d.locStateTs || 0) <= locStateTs) return false;
   locState = d.locState; locStateTs = d.locStateTs;
   reconcileLocVisibility();
+  sortGuestQueue();
   if (!cur) loadNext(); else renderQ();
   renderContext();
   markCurAuto();
@@ -1421,6 +1431,7 @@ function toggleContext() {
   locStateTs = Date.now();
   // reconcileLocVisibility() clears `cur` itself if it no longer belongs at the new location
   reconcileLocVisibility();
+  sortGuestQueue();
   if (!cur) loadNext();
   else renderQ();
   renderContext();

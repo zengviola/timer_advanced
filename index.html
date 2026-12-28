@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v269</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v270</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -4963,9 +4963,17 @@ function mergeCloudInbox(d) {
 // same minutes charged elsewhere), and the merge left -37. A session can never take more than
 // there was, so an overdraft made of these charges is handed back at the merge.
 let spendTakenUnsynced = 0;
+// The coins/coinsToday of this device's push that's still on its way back. A pull that already
+// reads that push (it landed, but its reply hasn't set coinsBase yet) used to merge it as another
+// device's change, adding this device's own delta a second time: 2026-12-29 08:38, 30 → 54.
+let pushInFlight = null;
 function applyCloudCoins(d) {
   try { recordCoinChange(); } catch(_) {}  // file this device's own pending change under now first
   let took = false;
+  if (pushInFlight && d.coinsTs === pushInFlight.ts && d.coins === pushInFlight.coins) {
+    coinsBase = d.coins;  // our own push: already counted here
+    if (d.coinsToday === pushInFlight.today) coinsTodayBase = d.coinsToday;
+  }
   if (d.coins !== undefined && d.coins !== coinsBase) {
     coins += d.coins - coinsBase;
     coinsBase = d.coins;
@@ -5265,6 +5273,7 @@ async function pushToCloud(allowCreate = false) {
     'Content-Type': 'application/json',
     Accept: 'application/vnd.github+json'
   };
+  pushInFlight = { coins: payload.coins, today: payload.coinsToday, ts: payload.coinsTs };
   try {
     let res;
     if (cloudGistId) {

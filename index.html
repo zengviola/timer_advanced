@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v268</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v269</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -3347,6 +3347,7 @@ function chargeDueSpend() {
       if (isFreeTime(minuteStart)) continue;
       const take = Math.min(rate, Math.max(0, coins));
       coins -= take;
+      spendTakenUnsynced += take;
       spendTodayTaken += Math.min(take, coinsToday);
       coinsToday = Math.max(0, coinsToday - take);
       spendGross += take;
@@ -4956,6 +4957,12 @@ function mergeCloudInbox(d) {
 // a winner by timestamp — that way two devices that each independently earned/spent coins
 // between syncs both keep their own change instead of one clobbering the other. Returns
 // whether anything new was actually merged.
+// 消耗 minutes this device charged since it last merged the cloud's balance. Each device only
+// charges down to its own copy's 0, but merging two copies' deltas could still go below 0:
+// 2026-12-29 06:11 a device charged from a stale 49 while the cloud already stood at 6 (the
+// same minutes charged elsewhere), and the merge left -37. A session can never take more than
+// there was, so an overdraft made of these charges is handed back at the merge.
+let spendTakenUnsynced = 0;
 function applyCloudCoins(d) {
   try { recordCoinChange(); } catch(_) {}  // file this device's own pending change under now first
   let took = false;
@@ -4963,7 +4970,12 @@ function applyCloudCoins(d) {
     coins += d.coins - coinsBase;
     coinsBase = d.coins;
     took = true;
+    if (coins < 0 && spendTakenUnsynced > 0 && d.coins >= 0) {
+      const back = Math.min(-coins, spendTakenUnsynced);
+      coins += back; spendGross = Math.max(0, spendGross - back);
+    }
   }
+  if (d.coins !== undefined) spendTakenUnsynced = 0;
   // Minutes of the same session charged both here and elsewhere since the last sync: refund one copy.
   const rs = d.spendTrackStart || 0, rg = d.spendTrackGross || 0;
   if (rs) {

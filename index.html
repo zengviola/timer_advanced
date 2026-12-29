@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v271</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v272</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1043,9 +1043,16 @@ const freeLeftEl = document.getElementById('freeLeft');
 function updateFreeLeft() {
   if (!freeLeftEl) return;
   const ms = brushFreeUntil - Date.now();
-  const show = cur && ms > 0 && phoneUnlockMs(cur) > 0 && brushGrantFor === String(cur.id);
-  freeLeftEl.style.display = show ? 'block' : 'none';
-  if (!show) return;
+  const mine = cur && phoneUnlockMs(cur) > 0 && brushGrantFor === String(cur.id) && brushFreeUntil > 0;
+  freeLeftEl.style.display = mine ? 'block' : 'none';
+  if (!mine) return;
+  if (ms <= 0) {  // used up while the task is still current: say so instead of just disappearing
+    const e = new Date(brushFreeUntil);
+    freeLeftEl.style.color = 'var(--danger, #ef4444)';
+    freeLeftEl.textContent = `🔒 免费时间已用完（${e.getHours()}:${String(e.getMinutes()).padStart(2, '0')} 结束）`;
+    return;
+  }
+  freeLeftEl.style.color = 'var(--small)';
   const sec = Math.ceil(ms / 1000), h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, ss = sec % 60;
   freeLeftEl.textContent = `🔓 免费还剩 ${h ? h + ':' + String(m).padStart(2, '0') : m}:${String(ss).padStart(2, '0')}`
     + (unlocksSteam(cur) ? '（手机 + Steam）' : '（手机）');

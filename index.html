@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v270</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v271</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -548,6 +548,8 @@
       <button class="btn" id="btnDone" style="background:var(--small);color:#fff">完成 ✓</button>
       <button class="btn btn-muted" id="btnNextSeg" style="display:none" title="任务名按 / 分段，高亮切换到下一段">▶ 下一项</button>
     </div>
+    <!-- 吃饭/刷牙/自动解锁 tasks: how long the unlock (free use, no 消耗) has left -->
+    <div id="freeLeft" style="display:none;font-size:0.95rem;font-weight:600;color:var(--small);text-align:center;margin:2px 0 6px"></div>
 
     <div id="timerRing" class="timer-ring" style="display:none">
       <svg width="190" height="190" viewBox="0 0 190 190">
@@ -1036,6 +1038,19 @@ function unlocksSteam(t) {
   return t.name.includes(MEAL_UNLOCK_KEY);
 }
 let brushFreeUntil = 0;
+// Countdown under 开始/完成 while the current task's unlock runs (e.g. 吃饭: phone + Steam free).
+const freeLeftEl = document.getElementById('freeLeft');
+function updateFreeLeft() {
+  if (!freeLeftEl) return;
+  const ms = brushFreeUntil - Date.now();
+  const show = cur && ms > 0 && phoneUnlockMs(cur) > 0 && brushGrantFor === String(cur.id);
+  freeLeftEl.style.display = show ? 'block' : 'none';
+  if (!show) return;
+  const sec = Math.ceil(ms / 1000), h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, ss = sec % 60;
+  freeLeftEl.textContent = `🔓 免费还剩 ${h ? h + ':' + String(m).padStart(2, '0') : m}:${String(ss).padStart(2, '0')}`
+    + (unlocksSteam(cur) ? '（手机 + Steam）' : '（手机）');
+}
+setInterval(updateFreeLeft, 1000);
 let brushUnlockFor = localStorage.getItem('tt_brushUnlockFor') || '';  // task id the 5 min were granted for
 let brushTs        = 0;   // like cookTs
 // Task id the running grant (brushFreeUntil) was made for. A grant still running from the previous
@@ -3496,6 +3511,7 @@ function renderTimer() {
   // Re-inserted on every render: the innerHTML above detaches it (the buttons keep their listeners).
   curInfo.querySelector('.cur-name').after(auxCtrl);
   auxCtrl.style.display = 'flex';
+  auxCtrl.after(freeLeftEl); updateFreeLeft();
 
   curInfo.style.display = 'block';
   ring.style.display = 'block';

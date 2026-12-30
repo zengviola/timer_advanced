@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v272</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v273</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -497,7 +497,7 @@
       <div class="coin-main">
         <span class="coin-label">🪙 金币</span>
         <span class="coin-value" id="statCoins">0</span>
-        <span class="coin-sub" id="statCoinsSub">累计 0</span>
+        <span class="coin-sub" id="statCoinsSub">余额</span>
         <span class="free-badge" id="freeBadge" hidden>🎁 免费时间</span>
       </div>
       <button class="btn-start-spend" id="btnStartSpend" onclick="toggleSpendCoins()">开始消耗 <span id="btnStartSpendDur"></span></button>
@@ -2838,9 +2838,10 @@ function updateStats() {
     const day = new Date().getDay();
     freeBadge.textContent = '🎁 免费时间' + ((day === 5 || day === 6) ? ' · 到 24:00' : ' · 到 21:30');
   }
-  document.getElementById('statCoins').textContent    = coinsToday;
+  // Big number = the balance 消耗 spends (it used to be 今日金币, which read as the balance: 2026-12-29/30).
+  document.getElementById('statCoins').textContent    = coins;
   const spendRate = spendRate_();
-  document.getElementById('statCoinsSub').textContent = `累计 ${coins} · 可消耗 ${fmtDur(coins / spendRate * 60000)}`;
+  document.getElementById('statCoinsSub').textContent = `余额 · 可消耗 ${fmtDur(coins / spendRate * 60000)} · 今日净赚 ${coinsToday}`;
   document.getElementById('btnStartSpendDur').textContent = coins > 0 ? `(${fmtDur(coins / spendRate * 60000)})` : '';
   const coinsTooLow = coins < COIN_PLAY_MIN;
   document.getElementById('coinDebtWarning').style.display = coinsTooLow ? 'block' : 'none';

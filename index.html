@@ -440,7 +440,7 @@
 <div class="app">
 
   <div class="sync-row">
-    <div class="app-title">⏱ 任务计时器<span class="app-version">v273</span></div>
+    <div class="app-title">⏱ 任务计时器<span class="app-version">v274</span></div>
     <button class="sync-chip sc-idle" style="margin-right:6px" onclick="exportSegCountsCsv()" title="导出所有任务从一开始的累计完成次数">📊 总导出</button>
     <button class="sync-chip sc-idle" style="margin-right:6px" id="deltaExportBtn" onclick="exportDeltaCountsCsv()" title="只导出上次区间导出到现在新增的完成次数（由 Mac mini 存到它的 Dropbox/Data/ZW/Daily Task），导出后重新计起">📊 区间导出</button>
     <button class="sync-chip sc-idle" id="syncChip" onclick="toggleCloudCfg()">☁ 未配置</button>
@@ -1721,6 +1721,9 @@ function dedupeAcrossArrays() {
     if (copies.length < 2) return;
     copies.sort((a, b) => (b._mtime || 0) - (a._mtime || 0));
     const primary = copies[0];
+    const edited = copies.reduce((a, b) => ((b._editAt || 0) > (a._editAt || 0) ? b : a));
+    if (edited !== primary) Object.assign(primary, withNewestEdit(primary, edited));
+    for (const f of EDIT_FIELDS) if (!(f in edited) && edited !== primary && (edited._editAt || 0) > 0) delete primary[f];
     const mergedSegTotal = { ...(primary.segCountsTotal || {}) };
     let mergedCount = primary.count || 0;
     for (let i = 1; i < copies.length; i++) {
@@ -4448,6 +4451,7 @@ function saveModal() {
     // mergeTaskQueue() uses this to make sure this edit survives a cloud merge instead of
     // getting silently reverted by a concurrent, unrelated push from another device.
     task._mtime = Date.now();
+    task._editAt = task._mtime;  // see EDIT_FIELDS: these settings follow the newest edit, not the newest _mtime
     if (newName) task.name = newName;
     task.duration = secs;
     const newDesc = document.getElementById('modalDesc').value.trim();
@@ -4816,6 +4820,16 @@ function foldCounts(win, lose) {
   return out;
 }
 
+// What 修改 sets on a task. _mtime is also bumped by moves (a big task revived into the queue,
+// a location switch), so a device holding an older copy could win a merge with it and undo an
+// edit: 2026-12-30 17:41 Claude's 自动解锁 came back on that way. These follow _editAt instead.
+const EDIT_FIELDS = ['name', 'duration', 'description', 'unlockMin', 'trigEvery', 'days', 'tags', 'timeSlot'];
+function withNewestEdit(win, other) {
+  if (!other || (other._editAt || 0) <= (win._editAt || 0)) return win;
+  const out = { ...win, _editAt: other._editAt };
+  for (const f of EDIT_FIELDS) { if (f in other) out[f] = other[f]; else delete out[f]; }
+  return out;
+}
 function mergeTaskQueue(localList, remoteList, remoteNewer) {
   const baseList  = remoteNewer ? remoteList : localList;
   const otherList = remoteNewer ? localList  : remoteList;
@@ -4837,7 +4851,7 @@ function mergeTaskQueue(localList, remoteList, remoteNewer) {
   baseMap.forEach((baseTask, id) => {
     const other = otherMap.get(id);
     const win = other && (other._mtime || 0) > (baseTask._mtime || 0) ? other : baseTask;
-    merged.push(other ? foldCounts(win, win === other ? baseTask : other) : win);
+    merged.push(other ? withNewestEdit(foldCounts(win, win === other ? baseTask : other), win === other ? baseTask : other) : win);
   });
   const seen = new Set(merged.map(t => t.id));
   otherMap.forEach((t, id) => { if (!seen.has(id)) merged.push(t); });
